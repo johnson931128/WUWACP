@@ -9,6 +9,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Emulator core library
 add_library(wuwacp_core
+    src/cpu/decoder.cpp
     src/cpu/hart.cpp
 )
 
@@ -40,4 +41,17 @@ target_link_libraries(cpu_state_test
 add_test(
     NAME cpu_state
     COMMAND cpu_state_test
+)
+
+add_executable(decoder_test
+    tests/decoder_test.cpp
+)
+
+target_link_libraries(decoder_test
+    PRIVATE wuwacp_core
+)
+
+add_test(
+    NAME decoder
+    COMMAND decoder_test
 )
