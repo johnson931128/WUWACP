@@ -1,10 +1,32 @@
-
 #pragma once
+
+#include "wuwacp/cpu/decoder.hpp"
+#include "wuwacp/cpu/exception.hpp"
+#include "wuwacp/memory/memory_interface.hpp"
 
 #include <array>
 #include <cstdint>
+#include <optional>
 
 namespace wuwacp {
+
+enum class StepStatus : std::uint8_t {
+    Retired,
+    Trap,
+};
+
+struct StepResult {
+    StepStatus status = StepStatus::Retired;
+    std::uint64_t instruction_pc = 0;
+    std::uint32_t raw_instruction = 0;
+    std::uint8_t instruction_length = 0;
+    std::optional<DecodedInstruction> decoded{};
+    std::optional<TrapInfo> trap{};
+
+    [[nodiscard]] constexpr bool retired() const noexcept {
+        return status == StepStatus::Retired;
+    }
+};
 
 class Hart {
 public:
@@ -20,6 +42,13 @@ public:
 
     [[nodiscard]]
     std::uint64_t pc() const noexcept;
+
+    void set_pc(std::uint64_t next_pc) noexcept;
+
+    // Executes one fetch -> decode -> execute cycle against guest memory.
+    // On any trap or fault, PC remains at the faulting instruction's PC.
+    [[nodiscard]]
+    StepResult step(MemoryInterface& memory);
 
 private:
     std::array<std::uint64_t, 32> registers_{};

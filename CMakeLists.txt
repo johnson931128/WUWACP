@@ -10,6 +10,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Emulator core library
 add_library(wuwacp_core
     src/cpu/decoder.cpp
+    src/cpu/executor.cpp
     src/cpu/hart.cpp
 )
 

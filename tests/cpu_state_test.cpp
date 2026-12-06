@@ -51,7 +51,14 @@ int main() {
         return 1;
     }
 
-    // Test 5: Invalid register index is rejected
+    // Test 5: PC update
+    cpu.set_pc(0x80200004ULL);
+    if (cpu.pc() != 0x80200004ULL) {
+        std::cerr << "[FAIL] PC update\n";
+        return 1;
+    }
+
+    // Test 6: Invalid register index is rejected
     try {
         cpu.write_register(32, 1);
         std::cerr << "[FAIL] Invalid index\n";
