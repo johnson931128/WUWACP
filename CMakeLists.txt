@@ -56,3 +56,16 @@ add_test(
     NAME decoder
     COMMAND decoder_test
 )
+
+add_executable(cpu_execute_test
+    tests/cpu_execute_test.cpp
+)
+
+target_link_libraries(cpu_execute_test
+    PRIVATE wuwacp_core
+)
+
+add_test(
+    NAME cpu_execute
+    COMMAND cpu_execute_test
+)
