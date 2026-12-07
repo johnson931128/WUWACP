@@ -45,6 +45,14 @@ public:
 
     void set_pc(std::uint64_t next_pc) noexcept;
 
+    // Single-hart LR/SC reservation set tracking.
+    void set_reservation(std::uint64_t address) noexcept;
+
+    [[nodiscard]]
+    bool has_reservation(std::uint64_t address) const noexcept;
+
+    void clear_reservation() noexcept;
+
     // Executes one fetch -> decode -> execute cycle against guest memory.
     // On any trap or fault, PC remains at the faulting instruction's PC.
     [[nodiscard]]
@@ -53,6 +61,7 @@ public:
 private:
     std::array<std::uint64_t, 32> registers_{};
     std::uint64_t pc_ = 0;
+    std::optional<std::uint64_t> reservation_address_{};
 };
 
 } // namespace wuwacp

@@ -41,6 +41,7 @@ namespace {
 void Hart::reset(std::uint64_t reset_pc) noexcept {
     registers_.fill(0);
     pc_ = reset_pc;
+    reservation_address_.reset();
 }
 
 std::uint64_t Hart::read_register(
@@ -68,11 +69,25 @@ void Hart::set_pc(std::uint64_t next_pc) noexcept {
     pc_ = next_pc;
 }
 
+void Hart::set_reservation(std::uint64_t address) noexcept {
+    reservation_address_ = address;
+}
+
+bool Hart::has_reservation(std::uint64_t address) const noexcept {
+    return reservation_address_.has_value() &&
+           *reservation_address_ == address;
+}
+
+void Hart::clear_reservation() noexcept {
+    reservation_address_.reset();
+}
+
 StepResult Hart::step(MemoryInterface& memory) {
     const std::uint64_t fetch_pc = pc_;
 
     // With RVC (IALIGN = 16), instruction fetch requires 2-byte alignment.
     if ((fetch_pc & 1ULL) != 0) {
+        clear_reservation();
         return make_trap_result(
             fetch_pc,
             0,
@@ -86,6 +101,7 @@ StepResult Hart::step(MemoryInterface& memory) {
     // so a 16-bit instruction at the end of a page never triggers a spurious fault.
     const auto low_half = memory.read_u16(fetch_pc, AccessType::Fetch);
     if (!low_half.ok()) {
+        clear_reservation();
         return make_trap_result(
             fetch_pc,
             0,
@@ -105,6 +121,7 @@ StepResult Hart::step(MemoryInterface& memory) {
         const std::uint64_t high_addr = fetch_pc + 2ULL;
         const auto high_half = memory.read_u16(high_addr, AccessType::Fetch);
         if (!high_half.ok()) {
+            clear_reservation();
             return make_trap_result(
                 fetch_pc,
                 0,
@@ -121,6 +138,7 @@ StepResult Hart::step(MemoryInterface& memory) {
     }
 
     if (!decoded.has_value()) {
+        clear_reservation();
         return make_trap_result(
             fetch_pc,
             raw,
@@ -132,6 +150,7 @@ StepResult Hart::step(MemoryInterface& memory) {
 
     if (const auto trap = execute_instruction(*this, memory, *decoded);
         trap.has_value()) {
+        clear_reservation();
         return make_trap_result(fetch_pc, raw, length, decoded, *trap);
     }
 

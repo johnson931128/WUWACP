@@ -601,6 +601,153 @@ void test_m_extension() {
     check(cpu.read_register(31) == 3ULL, "REMUW 0x80000000 % 5 == 3");
 }
 
+void test_a_extension() {
+    const auto encode_amo = [](std::uint32_t funct5,
+                               std::uint32_t rs2,
+                               std::uint32_t rs1,
+                               std::uint32_t funct3,
+                               std::uint32_t rd) {
+        return encode_r(funct5 << 2, rs2, rs1, funct3, rd, 0x2Fu);
+    };
+
+    // Note: FlatMemory has strict_alignment=false; A extension must STILL enforce alignment!
+    FlatMemory mem(kRamBase, 512, /*strict_alignment=*/false);
+    Hart cpu;
+    cpu.reset(kRamBase);
+
+    const std::uint64_t addr_w = kRamBase + 0x100;
+    const std::uint64_t addr_d = kRamBase + 0x120;
+    const std::uint64_t addr_d2 = kRamBase + 0x128;
+
+    mem.write_raw_u32(addr_w, 0x80000005u); // negative as int32
+    check(mem.write_u64(addr_d, 0x8000000000000005ULL) == MemoryError::None, "setup addr_d");
+    check(mem.write_u64(addr_d2, 0x1111222233334444ULL) == MemoryError::None, "setup addr_d2");
+
+    cpu.write_register(1, addr_w);
+    cpu.write_register(2, addr_d);
+    cpu.write_register(3, addr_d2);
+    cpu.write_register(4, 0x0000000AULL);
+    cpu.write_register(5, 0xFFFFFFFFFFFFFFFBULL); // -5
+    cpu.write_register(6, 0x00000003ULL);
+
+    const std::uint32_t prog[] = {
+        // 1. LR.W + SC.W success + second SC.W failure
+        encode_amo(0b00010, 0, 1, 0b010, 10), // LR.W x10, (x1) -> sign-ext 0x80000005
+        encode_amo(0b00011, 4, 1, 0b010, 11), // SC.W x11, x4, (x1) -> 0 (success), mem = 0xA
+        encode_amo(0b00011, 6, 1, 0b010, 12), // SC.W x12, x6, (x1) -> 1 (fail), mem stays 0xA
+
+        // 2. LR.D + SC.D wrong address fails, then LR.D + SC.D matching address succeeds
+        encode_amo(0b00010, 0, 2, 0b011, 13), // LR.D x13, (x2) -> 0x8000000000000005
+        encode_amo(0b00011, 4, 3, 0b011, 14), // SC.D x14, x4, (x3) -> 1 (wrong addr), addr_d2 untouched
+        encode_amo(0b00010, 0, 2, 0b011, 15), // LR.D x15, (x2)
+        encode_amo(0b00011, 5, 2, 0b011, 16), // SC.D x16, x5, (x2) -> 0 (success), addr_d = -5
+
+        // 3. All 9 AMO*.W ops on addr_w (currently 0xA = 10)
+        encode_amo(0b00000, 6, 1, 0b010, 17), // AMOADD.W -> old 10, new 13
+        encode_amo(0b00100, 4, 1, 0b010, 18), // AMOXOR.W -> old 13, new 13^10 = 7
+        encode_amo(0b01100, 6, 1, 0b010, 19), // AMOAND.W -> old 7, new 7&3 = 3
+        encode_amo(0b01000, 4, 1, 0b010, 20), // AMOOR.W  -> old 3, new 3|10 = 11
+        encode_amo(0b00001, 5, 1, 0b010, 21), // AMOSWAP.W -> old 11, new -5 (0xFFFFFFFB)
+        encode_amo(0b10000, 6, 1, 0b010, 22), // AMOMIN.W -> old -5, min(-5, 3) = -5
+        encode_amo(0b10100, 6, 1, 0b010, 23), // AMOMAX.W -> old -5, max(-5, 3) = 3
+        encode_amo(0b11000, 5, 1, 0b010, 24), // AMOMINU.W -> old 3, minu(3, 0xFFFFFFFB) = 3
+        encode_amo(0b11100, 5, 1, 0b010, 25), // AMOMAXU.W -> old 3, maxu(3, 0xFFFFFFFB) = 0xFFFFFFFB
+
+        // 4. All 9 AMO*.D ops on addr_d (currently -5)
+        encode_amo(0b00000, 4, 2, 0b011, 26), // AMOADD.D -> old -5, new +5
+        encode_amo(0b00100, 6, 2, 0b011, 27), // AMOXOR.D -> old 5, new 6
+        encode_amo(0b01100, 4, 2, 0b011, 28), // AMOAND.D -> old 6, new 2
+        encode_amo(0b01000, 6, 2, 0b011, 29), // AMOOR.D  -> old 2, new 3
+        encode_amo(0b00001, 5, 2, 0b011, 30), // AMOSWAP.D -> old 3, new -5
+        encode_amo(0b10000, 6, 2, 0b011, 31), // AMOMIN.D -> old -5, new -5
+        encode_amo(0b10100, 6, 2, 0b011, 0),  // AMOMAX.D -> new 3
+        encode_amo(0b11000, 5, 2, 0b011, 0),  // AMOMINU.D -> new 3
+        encode_amo(0b11100, 5, 2, 0b011, 0),  // AMOMAXU.D -> new -5
+    };
+
+    for (std::size_t i = 0; i < std::size(prog); ++i) {
+        mem.write_raw_u32(kRamBase + i * 4, prog[i]);
+    }
+    for (std::size_t i = 0; i < std::size(prog); ++i) {
+        check(cpu.step(mem).retired(), "A-extension instruction retires");
+    }
+
+    check(cpu.read_register(10) == 0xFFFFFFFF80000005ULL, "LR.W sign-extends word");
+    check(cpu.read_register(11) == 0ULL, "SC.W succeeds with valid reservation");
+    check(cpu.read_register(12) == 1ULL, "Second SC.W fails after reservation consumed");
+    check(cpu.read_register(13) == 0x8000000000000005ULL, "LR.D reads 64-bit");
+    check(cpu.read_register(14) == 1ULL, "SC.D to wrong address fails");
+    check(mem.read_u64(addr_d2, AccessType::Load).value == 0x1111222233334444ULL,
+          "Failed SC.D does not write memory");
+    check(cpu.read_register(16) == 0ULL, "SC.D succeeds on matching address");
+
+    check(cpu.read_register(17) == 10ULL, "AMOADD.W old value");
+    check(cpu.read_register(18) == 13ULL, "AMOXOR.W old value");
+    check(cpu.read_register(19) == 7ULL, "AMOAND.W old value");
+    check(cpu.read_register(20) == 3ULL, "AMOOR.W old value");
+    check(cpu.read_register(21) == 11ULL, "AMOSWAP.W old value");
+    check(cpu.read_register(22) == 0xFFFFFFFFFFFFFFFBULL, "AMOMIN.W sign-extends negative old value");
+    check(cpu.read_register(23) == 0xFFFFFFFFFFFFFFFBULL, "AMOMAX.W old value");
+    check(cpu.read_register(24) == 3ULL, "AMOMINU.W old value");
+    check(cpu.read_register(25) == 3ULL, "AMOMAXU.W old value");
+    check(mem.read_u32(addr_w, AccessType::Load).value == 0xFFFFFFFBu, "AMO*.W final memory value");
+
+    check(cpu.read_register(26) == 0xFFFFFFFFFFFFFFFBULL, "AMOADD.D old value");
+    check(cpu.read_register(27) == 5ULL, "AMOXOR.D old value");
+    check(cpu.read_register(28) == 6ULL, "AMOAND.D old value");
+    check(cpu.read_register(29) == 2ULL, "AMOOR.D old value");
+    check(cpu.read_register(30) == 3ULL, "AMOSWAP.D old value");
+    check(cpu.read_register(31) == 0xFFFFFFFFFFFFFFFBULL, "AMOMIN.D old value");
+    check(mem.read_u64(addr_d, AccessType::Load).value == 0xFFFFFFFFFFFFFFFBULL,
+          "AMO*.D final memory value");
+
+    // Atomic alignment and fault classification checks
+    const std::uint64_t fault_pc = kRamBase + 0x180;
+    mem.write_raw_u32(fault_pc + 0x00, encode_amo(0b00010, 0, 7, 0b010, 8)); // LR.W
+    mem.write_raw_u32(fault_pc + 0x04, encode_amo(0b00011, 4, 7, 0b010, 8)); // SC.W
+    mem.write_raw_u32(fault_pc + 0x08, encode_amo(0b00010, 0, 7, 0b011, 8)); // LR.D
+    mem.write_raw_u32(fault_pc + 0x0C, encode_amo(0b00000, 4, 7, 0b011, 8)); // AMOADD.D
+    mem.write_raw_u32(fault_pc + 0x10, encode_amo(0b00000, 4, 7, 0b010, 8)); // AMOADD.W
+
+    cpu.write_register(7, addr_w + 2); // 2-byte aligned (misaligned for .W)
+    cpu.set_pc(fault_pc + 0x00);
+    const auto lr_mis = cpu.step(mem);
+    check(lr_mis.status == StepStatus::Trap && lr_mis.trap &&
+          lr_mis.trap->cause == ExceptionCode::LoadAddressMisaligned &&
+          lr_mis.trap->tval == addr_w + 2,
+          "Misaligned LR.W raises LoadAddressMisaligned");
+
+    cpu.set_pc(fault_pc + 0x04);
+    const auto sc_mis = cpu.step(mem);
+    check(sc_mis.status == StepStatus::Trap && sc_mis.trap &&
+          sc_mis.trap->cause == ExceptionCode::StoreAmoAddressMisaligned &&
+          sc_mis.trap->tval == addr_w + 2,
+          "Misaligned SC.W raises StoreAmoAddressMisaligned");
+
+    cpu.write_register(7, addr_d + 4); // 4-byte aligned (misaligned for .D)
+    cpu.set_pc(fault_pc + 0x08);
+    const auto lrd_mis = cpu.step(mem);
+    check(lrd_mis.status == StepStatus::Trap && lrd_mis.trap &&
+          lrd_mis.trap->cause == ExceptionCode::LoadAddressMisaligned &&
+          lrd_mis.trap->tval == addr_d + 4,
+          "Misaligned LR.D raises LoadAddressMisaligned");
+
+    cpu.set_pc(fault_pc + 0x0C);
+    const auto amod_mis = cpu.step(mem);
+    check(amod_mis.status == StepStatus::Trap && amod_mis.trap &&
+          amod_mis.trap->cause == ExceptionCode::StoreAmoAddressMisaligned &&
+          amod_mis.trap->tval == addr_d + 4,
+          "Misaligned AMOADD.D raises StoreAmoAddressMisaligned");
+
+    cpu.write_register(7, 0x1000ULL); // out-of-bounds aligned address
+    cpu.set_pc(fault_pc + 0x10);
+    const auto amo_oob = cpu.step(mem);
+    check(amo_oob.status == StepStatus::Trap && amo_oob.trap &&
+          amo_oob.trap->cause == ExceptionCode::StoreAmoAccessFault &&
+          amo_oob.trap->tval == 0x1000ULL,
+          "Out-of-bounds AMOADD.W raises StoreAmoAccessFault");
+}
+
 void test_sum_loop_program() {
     // Guest program: sum = 0; for (i = 1; i <= 10; ++i) sum += i; *(uint64_t*)(base + 0x80) = sum; ecall;
     // x1 = i, x2 = limit (10), x3 = sum, x4 = output address
@@ -660,6 +807,7 @@ int main() {
     test_rvc_mixed_and_two_stage_fetch();
     test_traps_faults_and_fences();
     test_m_extension();
+    test_a_extension();
     test_sum_loop_program();
 
     if (g_failures != 0) {

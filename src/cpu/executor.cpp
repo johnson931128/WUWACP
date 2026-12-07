@@ -244,6 +244,66 @@ struct Uint128 {
     return std::nullopt;
 }
 
+// Atomic operations require natural alignment (4 bytes for .W, 8 bytes for .D)
+// and report any read/write fault as a Store/AMO exception per RISC-V spec.
+template <typename OpFn>
+[[nodiscard]] std::optional<TrapInfo> execute_amo_w(
+    Hart& hart,
+    MemoryInterface& memory,
+    const DecodedInstruction& inst,
+    OpFn&& op
+) {
+    const std::uint64_t addr = hart.read_register(inst.rs1);
+    if ((addr & 3ULL) != 0) {
+        return TrapInfo{ExceptionCode::StoreAmoAddressMisaligned, addr};
+    }
+
+    const auto loaded = memory.read_u32(addr, AccessType::Load);
+    if (!loaded.ok()) {
+        return TrapInfo{map_store_error(loaded.error), addr};
+    }
+
+    const auto rhs = static_cast<std::uint32_t>(hart.read_register(inst.rs2));
+    const std::uint32_t updated = op(loaded.value, rhs);
+    const auto err = memory.write_u32(addr, updated);
+    if (err != MemoryError::None) {
+        return TrapInfo{map_store_error(err), addr};
+    }
+
+    hart.write_register(inst.rd, sign_extend_32(loaded.value));
+    hart.set_pc(hart.pc() + inst.length);
+    return std::nullopt;
+}
+
+template <typename OpFn>
+[[nodiscard]] std::optional<TrapInfo> execute_amo_d(
+    Hart& hart,
+    MemoryInterface& memory,
+    const DecodedInstruction& inst,
+    OpFn&& op
+) {
+    const std::uint64_t addr = hart.read_register(inst.rs1);
+    if ((addr & 7ULL) != 0) {
+        return TrapInfo{ExceptionCode::StoreAmoAddressMisaligned, addr};
+    }
+
+    const auto loaded = memory.read_u64(addr, AccessType::Load);
+    if (!loaded.ok()) {
+        return TrapInfo{map_store_error(loaded.error), addr};
+    }
+
+    const std::uint64_t rhs = hart.read_register(inst.rs2);
+    const std::uint64_t updated = op(loaded.value, rhs);
+    const auto err = memory.write_u64(addr, updated);
+    if (err != MemoryError::None) {
+        return TrapInfo{map_store_error(err), addr};
+    }
+
+    hart.write_register(inst.rd, loaded.value);
+    hart.set_pc(hart.pc() + inst.length);
+    return std::nullopt;
+}
+
 } // namespace
 
 std::optional<TrapInfo> execute_instruction(
@@ -706,6 +766,157 @@ std::optional<TrapInfo> execute_instruction(
             hart.write_register(inst.rd, rem_u32(rs1_val, rs2_val));
             hart.set_pc(next_pc);
             return std::nullopt;
+
+        // A extension — 32-bit word atomics (single-Hart)
+        case Opcode::LrW: {
+            if ((rs1_val & 3ULL) != 0) {
+                return TrapInfo{ExceptionCode::LoadAddressMisaligned, rs1_val};
+            }
+            const auto res = memory.read_u32(rs1_val, AccessType::Load);
+            if (!res.ok()) {
+                return TrapInfo{map_load_error(res.error), rs1_val};
+            }
+            hart.set_reservation(rs1_val);
+            hart.write_register(inst.rd, sign_extend_32(res.value));
+            hart.set_pc(next_pc);
+            return std::nullopt;
+        }
+
+        case Opcode::ScW: {
+            if ((rs1_val & 3ULL) != 0) {
+                return TrapInfo{ExceptionCode::StoreAmoAddressMisaligned, rs1_val};
+            }
+            const bool reserved = hart.has_reservation(rs1_val);
+            hart.clear_reservation();
+            if (reserved) {
+                const auto err =
+                    memory.write_u32(rs1_val, static_cast<std::uint32_t>(rs2_val));
+                if (err != MemoryError::None) {
+                    return TrapInfo{map_store_error(err), rs1_val};
+                }
+                hart.write_register(inst.rd, 0ULL);
+            } else {
+                hart.write_register(inst.rd, 1ULL);
+            }
+            hart.set_pc(next_pc);
+            return std::nullopt;
+        }
+
+        case Opcode::AmoSwapW:
+            return execute_amo_w(hart, memory, inst, [](std::uint32_t, std::uint32_t rhs) {
+                return rhs;
+            });
+        case Opcode::AmoAddW:
+            return execute_amo_w(hart, memory, inst, [](std::uint32_t lhs, std::uint32_t rhs) {
+                return lhs + rhs;
+            });
+        case Opcode::AmoXorW:
+            return execute_amo_w(hart, memory, inst, [](std::uint32_t lhs, std::uint32_t rhs) {
+                return lhs ^ rhs;
+            });
+        case Opcode::AmoAndW:
+            return execute_amo_w(hart, memory, inst, [](std::uint32_t lhs, std::uint32_t rhs) {
+                return lhs & rhs;
+            });
+        case Opcode::AmoOrW:
+            return execute_amo_w(hart, memory, inst, [](std::uint32_t lhs, std::uint32_t rhs) {
+                return lhs | rhs;
+            });
+        case Opcode::AmoMinW:
+            return execute_amo_w(hart, memory, inst, [](std::uint32_t lhs, std::uint32_t rhs) {
+                return static_cast<std::int32_t>(lhs) < static_cast<std::int32_t>(rhs)
+                    ? lhs
+                    : rhs;
+            });
+        case Opcode::AmoMaxW:
+            return execute_amo_w(hart, memory, inst, [](std::uint32_t lhs, std::uint32_t rhs) {
+                return static_cast<std::int32_t>(lhs) > static_cast<std::int32_t>(rhs)
+                    ? lhs
+                    : rhs;
+            });
+        case Opcode::AmoMinuW:
+            return execute_amo_w(hart, memory, inst, [](std::uint32_t lhs, std::uint32_t rhs) {
+                return lhs < rhs ? lhs : rhs;
+            });
+        case Opcode::AmoMaxuW:
+            return execute_amo_w(hart, memory, inst, [](std::uint32_t lhs, std::uint32_t rhs) {
+                return lhs > rhs ? lhs : rhs;
+            });
+
+        // A extension — 64-bit doubleword atomics (single-Hart)
+        case Opcode::LrD: {
+            if ((rs1_val & 7ULL) != 0) {
+                return TrapInfo{ExceptionCode::LoadAddressMisaligned, rs1_val};
+            }
+            const auto res = memory.read_u64(rs1_val, AccessType::Load);
+            if (!res.ok()) {
+                return TrapInfo{map_load_error(res.error), rs1_val};
+            }
+            hart.set_reservation(rs1_val);
+            hart.write_register(inst.rd, res.value);
+            hart.set_pc(next_pc);
+            return std::nullopt;
+        }
+
+        case Opcode::ScD: {
+            if ((rs1_val & 7ULL) != 0) {
+                return TrapInfo{ExceptionCode::StoreAmoAddressMisaligned, rs1_val};
+            }
+            const bool reserved = hart.has_reservation(rs1_val);
+            hart.clear_reservation();
+            if (reserved) {
+                const auto err = memory.write_u64(rs1_val, rs2_val);
+                if (err != MemoryError::None) {
+                    return TrapInfo{map_store_error(err), rs1_val};
+                }
+                hart.write_register(inst.rd, 0ULL);
+            } else {
+                hart.write_register(inst.rd, 1ULL);
+            }
+            hart.set_pc(next_pc);
+            return std::nullopt;
+        }
+
+        case Opcode::AmoSwapD:
+            return execute_amo_d(hart, memory, inst, [](std::uint64_t, std::uint64_t rhs) {
+                return rhs;
+            });
+        case Opcode::AmoAddD:
+            return execute_amo_d(hart, memory, inst, [](std::uint64_t lhs, std::uint64_t rhs) {
+                return lhs + rhs;
+            });
+        case Opcode::AmoXorD:
+            return execute_amo_d(hart, memory, inst, [](std::uint64_t lhs, std::uint64_t rhs) {
+                return lhs ^ rhs;
+            });
+        case Opcode::AmoAndD:
+            return execute_amo_d(hart, memory, inst, [](std::uint64_t lhs, std::uint64_t rhs) {
+                return lhs & rhs;
+            });
+        case Opcode::AmoOrD:
+            return execute_amo_d(hart, memory, inst, [](std::uint64_t lhs, std::uint64_t rhs) {
+                return lhs | rhs;
+            });
+        case Opcode::AmoMinD:
+            return execute_amo_d(hart, memory, inst, [](std::uint64_t lhs, std::uint64_t rhs) {
+                return static_cast<std::int64_t>(lhs) < static_cast<std::int64_t>(rhs)
+                    ? lhs
+                    : rhs;
+            });
+        case Opcode::AmoMaxD:
+            return execute_amo_d(hart, memory, inst, [](std::uint64_t lhs, std::uint64_t rhs) {
+                return static_cast<std::int64_t>(lhs) > static_cast<std::int64_t>(rhs)
+                    ? lhs
+                    : rhs;
+            });
+        case Opcode::AmoMinuD:
+            return execute_amo_d(hart, memory, inst, [](std::uint64_t lhs, std::uint64_t rhs) {
+                return lhs < rhs ? lhs : rhs;
+            });
+        case Opcode::AmoMaxuD:
+            return execute_amo_d(hart, memory, inst, [](std::uint64_t lhs, std::uint64_t rhs) {
+                return lhs > rhs ? lhs : rhs;
+            });
 
         // Memory ordering: architectural no-op in single-Hart non-cached interpreter
         case Opcode::Fence:
