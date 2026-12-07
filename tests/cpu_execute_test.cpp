@@ -472,8 +472,8 @@ void test_traps_faults_and_fences() {
     mem.write_raw_u32(kRamBase + 0x08, 0x00000073u);
     // Illegal instruction (0x0000)
     mem.write_raw_u16(kRamBase + 0x0C, 0x0000u);
-    // Unimplemented M-extension MUL x1, x2, x3 -> must trap, never skip
-    mem.write_raw_u32(kRamBase + 0x10, encode_r(0x01, 3, 2, 0b000u, 1, 0x33u));
+    // Unimplemented privileged MRET -> must trap, never skip
+    mem.write_raw_u32(kRamBase + 0x10, 0x30200073u);
     // Misaligned LW x5, 1(x0) using x6 = kRamBase + 0x21
     mem.write_raw_u32(kRamBase + 0x14, encode_i(0, 6, 0b010u, 5, 0x03u));
     // Out-of-bounds SD x5, 0(x7) using x7 = 0x1000
@@ -497,11 +497,11 @@ void test_traps_faults_and_fences() {
           "0x0000 traps with IllegalInstruction");
 
     cpu.set_pc(kRamBase + 0x10);
-    const auto unimpl_mul = cpu.step(mem);
-    check(unimpl_mul.status == StepStatus::Trap && unimpl_mul.trap &&
-          unimpl_mul.trap->cause == ExceptionCode::IllegalInstruction &&
+    const auto unimpl_mret = cpu.step(mem);
+    check(unimpl_mret.status == StepStatus::Trap && unimpl_mret.trap &&
+          unimpl_mret.trap->cause == ExceptionCode::IllegalInstruction &&
           cpu.pc() == kRamBase + 0x10,
-          "Unimplemented MUL traps explicitly instead of skipping");
+          "Unimplemented MRET traps explicitly instead of skipping");
 
     cpu.write_register(5, 0xCAFEBABEULL);
     cpu.write_register(6, kRamBase + 0x21);
@@ -522,6 +522,83 @@ void test_traps_faults_and_fences() {
           oob_store.trap->tval == 0x1000ULL &&
           cpu.pc() == kRamBase + 0x18,
           "Out-of-bounds SD traps with StoreAmoAccessFault");
+}
+
+void test_m_extension() {
+    FlatMemory mem(kRamBase, 256);
+    Hart cpu;
+    cpu.reset(kRamBase);
+
+    constexpr std::uint64_t kInt64Min = 0x8000000000000000ULL;
+    constexpr std::uint64_t kAllOnes = 0xFFFFFFFFFFFFFFFFULL;
+    constexpr std::uint64_t kInt32MinDirtyUpper = 0x000000AA80000000ULL;
+
+    cpu.write_register(1, kInt64Min);
+    cpu.write_register(2, kAllOnes);         // -1 signed, 2^64-1 unsigned
+    cpu.write_register(3, 2ULL);
+    cpu.write_register(4, 0ULL);             // zero divisor
+    cpu.write_register(5, static_cast<std::uint64_t>(-17LL));
+    cpu.write_register(6, 5ULL);
+    cpu.write_register(7, kInt32MinDirtyUpper);
+
+    const std::uint32_t prog[] = {
+        encode_r(0x01, 6, 5, 0b000u, 8,  0x33u), // MUL x8, -17, 5 -> -85
+        encode_r(0x01, 1, 1, 0b001u, 9,  0x33u), // MULH x9, INT64_MIN, INT64_MIN -> 0x4000...
+        encode_r(0x01, 2, 1, 0b001u, 10, 0x33u), // MULH x10, INT64_MIN, -1 -> 0
+        encode_r(0x01, 2, 2, 0b001u, 11, 0x33u), // MULH x11, -1, -1 -> 0
+        encode_r(0x01, 3, 2, 0b010u, 12, 0x33u), // MULHSU x12, -1(s), 2(u) -> -1
+        encode_r(0x01, 2, 1, 0b010u, 13, 0x33u), // MULHSU x13, INT64_MIN(s), ~0(u) -> INT64_MIN
+        encode_r(0x01, 2, 2, 0b011u, 14, 0x33u), // MULHU x14, ~0, ~0 -> 0xFFFFFFFFFFFFFFFE
+        encode_r(0x01, 6, 5, 0b100u, 15, 0x33u), // DIV x15, -17, 5 -> -3
+        encode_r(0x01, 6, 5, 0b110u, 16, 0x33u), // REM x16, -17, 5 -> -2
+        encode_r(0x01, 4, 5, 0b100u, 17, 0x33u), // DIV x17, -17, 0 -> -1
+        encode_r(0x01, 4, 5, 0b101u, 18, 0x33u), // DIVU x18, -17, 0 -> ~0
+        encode_r(0x01, 4, 5, 0b110u, 19, 0x33u), // REM x19, -17, 0 -> -17
+        encode_r(0x01, 4, 5, 0b111u, 20, 0x33u), // REMU x20, -17, 0 -> -17
+        encode_r(0x01, 2, 1, 0b100u, 21, 0x33u), // DIV x21, INT64_MIN, -1 -> INT64_MIN
+        encode_r(0x01, 2, 1, 0b110u, 22, 0x33u), // REM x22, INT64_MIN, -1 -> 0
+        encode_r(0x01, 3, 2, 0b101u, 23, 0x33u), // DIVU x23, ~0, 2 -> 0x7FFFFFFFFFFFFFFF
+        encode_r(0x01, 3, 2, 0b111u, 24, 0x33u), // REMU x24, ~0, 2 -> 1
+        encode_r(0x01, 3, 7, 0b000u, 25, 0x3Bu), // MULW x25, 0x80000000, 2 -> 0
+        encode_r(0x01, 2, 7, 0b100u, 26, 0x3Bu), // DIVW x26, INT32_MIN, -1 -> 0xFFFFFFFF80000000
+        encode_r(0x01, 2, 7, 0b110u, 27, 0x3Bu), // REMW x27, INT32_MIN, -1 -> 0
+        encode_r(0x01, 4, 7, 0b101u, 28, 0x3Bu), // DIVUW x28, x7, 0 -> ~0
+        encode_r(0x01, 4, 7, 0b111u, 29, 0x3Bu), // REMUW x29, x7, 0 -> 0xFFFFFFFF80000000
+        encode_r(0x01, 3, 7, 0b101u, 30, 0x3Bu), // DIVUW x30, 0x80000000, 2 -> 0x40000000
+        encode_r(0x01, 6, 7, 0b111u, 31, 0x3Bu), // REMUW x31, 0x80000000, 5 -> 3
+    };
+
+    for (std::size_t i = 0; i < std::size(prog); ++i) {
+        mem.write_raw_u32(kRamBase + i * 4, prog[i]);
+    }
+    for (std::size_t i = 0; i < std::size(prog); ++i) {
+        check(cpu.step(mem).retired(), "M-extension instruction retires");
+    }
+
+    check(cpu.read_register(8) == static_cast<std::uint64_t>(-85LL), "MUL");
+    check(cpu.read_register(9) == 0x4000000000000000ULL, "MULH INT64_MIN * INT64_MIN");
+    check(cpu.read_register(10) == 0ULL, "MULH INT64_MIN * -1");
+    check(cpu.read_register(11) == 0ULL, "MULH -1 * -1");
+    check(cpu.read_register(12) == kAllOnes, "MULHSU -1 * 2");
+    check(cpu.read_register(13) == kInt64Min, "MULHSU INT64_MIN * ~0");
+    check(cpu.read_register(14) == 0xFFFFFFFFFFFFFFFEULL, "MULHU ~0 * ~0");
+    check(cpu.read_register(15) == static_cast<std::uint64_t>(-3LL), "DIV -17 / 5");
+    check(cpu.read_register(16) == static_cast<std::uint64_t>(-2LL), "REM -17 % 5");
+    check(cpu.read_register(17) == kAllOnes, "DIV by zero -> -1");
+    check(cpu.read_register(18) == kAllOnes, "DIVU by zero -> ~0");
+    check(cpu.read_register(19) == static_cast<std::uint64_t>(-17LL), "REM by zero -> dividend");
+    check(cpu.read_register(20) == static_cast<std::uint64_t>(-17LL), "REMU by zero -> dividend");
+    check(cpu.read_register(21) == kInt64Min, "DIV INT64_MIN / -1 overflow");
+    check(cpu.read_register(22) == 0ULL, "REM INT64_MIN % -1 overflow");
+    check(cpu.read_register(23) == 0x7FFFFFFFFFFFFFFFULL, "DIVU ~0 / 2");
+    check(cpu.read_register(24) == 1ULL, "REMU ~0 % 2");
+    check(cpu.read_register(25) == 0ULL, "MULW 32-bit wrap");
+    check(cpu.read_register(26) == 0xFFFFFFFF80000000ULL, "DIVW INT32_MIN / -1");
+    check(cpu.read_register(27) == 0ULL, "REMW INT32_MIN % -1");
+    check(cpu.read_register(28) == kAllOnes, "DIVUW by zero -> ~0");
+    check(cpu.read_register(29) == 0xFFFFFFFF80000000ULL, "REMUW by zero sign-extends low 32");
+    check(cpu.read_register(30) == 0x0000000040000000ULL, "DIVUW ignores upper 32 bits");
+    check(cpu.read_register(31) == 3ULL, "REMUW 0x80000000 % 5 == 3");
 }
 
 void test_sum_loop_program() {
@@ -582,6 +659,7 @@ int main() {
     test_branches_and_jumps();
     test_rvc_mixed_and_two_stage_fetch();
     test_traps_faults_and_fences();
+    test_m_extension();
     test_sum_loop_program();
 
     if (g_failures != 0) {

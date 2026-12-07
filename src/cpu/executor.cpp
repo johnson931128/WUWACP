@@ -3,6 +3,7 @@
 #include "wuwacp/cpu/hart.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 
 namespace wuwacp {
@@ -34,6 +35,167 @@ constexpr std::uint32_t kShiftMask32 = 0x1Fu;
     return static_cast<std::uint64_t>(
         static_cast<std::int64_t>(static_cast<std::int8_t>(value))
     );
+}
+
+struct Uint128 {
+    std::uint64_t lo = 0;
+    std::uint64_t hi = 0;
+};
+
+// Portable 64x64 -> 128-bit unsigned multiplication without compiler extensions.
+[[nodiscard]] constexpr Uint128 mul_u64_full(
+    std::uint64_t a,
+    std::uint64_t b
+) noexcept {
+    constexpr std::uint64_t kLow32Mask = 0xFFFFFFFFULL;
+    const std::uint64_t a_lo = a & kLow32Mask;
+    const std::uint64_t a_hi = a >> 32;
+    const std::uint64_t b_lo = b & kLow32Mask;
+    const std::uint64_t b_hi = b >> 32;
+
+    const std::uint64_t p0 = a_lo * b_lo;
+    const std::uint64_t p1 = a_lo * b_hi;
+    const std::uint64_t p2 = a_hi * b_lo;
+    const std::uint64_t p3 = a_hi * b_hi;
+
+    const std::uint64_t mid = (p0 >> 32) + (p1 & kLow32Mask) + (p2 & kLow32Mask);
+    const std::uint64_t lo = (p0 & kLow32Mask) | (mid << 32);
+    const std::uint64_t hi = p3 + (p1 >> 32) + (p2 >> 32) + (mid >> 32);
+    return Uint128{lo, hi};
+}
+
+[[nodiscard]] constexpr std::uint64_t mulh_s64(
+    std::int64_t a,
+    std::int64_t b
+) noexcept {
+    const std::uint64_t ua = static_cast<std::uint64_t>(a);
+    const std::uint64_t ub = static_cast<std::uint64_t>(b);
+    std::uint64_t hi = mul_u64_full(ua, ub).hi;
+    if (a < 0) {
+        hi -= ub;
+    }
+    if (b < 0) {
+        hi -= ua;
+    }
+    return hi;
+}
+
+[[nodiscard]] constexpr std::uint64_t mulhsu_64(
+    std::int64_t a,
+    std::uint64_t b
+) noexcept {
+    const std::uint64_t ua = static_cast<std::uint64_t>(a);
+    std::uint64_t hi = mul_u64_full(ua, b).hi;
+    if (a < 0) {
+        hi -= b;
+    }
+    return hi;
+}
+
+// RISC-V M-extension division/remainder corner cases (Unprivileged Spec Table 7.1):
+// divide by zero and INT_MIN / -1 never trap.
+[[nodiscard]] constexpr std::uint64_t div_s64(
+    std::uint64_t lhs,
+    std::uint64_t rhs
+) noexcept {
+    const auto a = static_cast<std::int64_t>(lhs);
+    const auto b = static_cast<std::int64_t>(rhs);
+    if (b == 0) {
+        return ~0ULL;
+    }
+    if (a == std::numeric_limits<std::int64_t>::min() && b == -1) {
+        return lhs;
+    }
+    return static_cast<std::uint64_t>(a / b);
+}
+
+[[nodiscard]] constexpr std::uint64_t div_u64(
+    std::uint64_t lhs,
+    std::uint64_t rhs
+) noexcept {
+    if (rhs == 0) {
+        return ~0ULL;
+    }
+    return lhs / rhs;
+}
+
+[[nodiscard]] constexpr std::uint64_t rem_s64(
+    std::uint64_t lhs,
+    std::uint64_t rhs
+) noexcept {
+    const auto a = static_cast<std::int64_t>(lhs);
+    const auto b = static_cast<std::int64_t>(rhs);
+    if (b == 0) {
+        return lhs;
+    }
+    if (a == std::numeric_limits<std::int64_t>::min() && b == -1) {
+        return 0ULL;
+    }
+    return static_cast<std::uint64_t>(a % b);
+}
+
+[[nodiscard]] constexpr std::uint64_t rem_u64(
+    std::uint64_t lhs,
+    std::uint64_t rhs
+) noexcept {
+    if (rhs == 0) {
+        return lhs;
+    }
+    return lhs % rhs;
+}
+
+[[nodiscard]] constexpr std::uint64_t div_s32(
+    std::uint64_t lhs,
+    std::uint64_t rhs
+) noexcept {
+    const auto a = static_cast<std::int32_t>(static_cast<std::uint32_t>(lhs));
+    const auto b = static_cast<std::int32_t>(static_cast<std::uint32_t>(rhs));
+    if (b == 0) {
+        return ~0ULL;
+    }
+    if (a == std::numeric_limits<std::int32_t>::min() && b == -1) {
+        return sign_extend_32(static_cast<std::uint32_t>(a));
+    }
+    return sign_extend_32(static_cast<std::uint32_t>(a / b));
+}
+
+[[nodiscard]] constexpr std::uint64_t div_u32(
+    std::uint64_t lhs,
+    std::uint64_t rhs
+) noexcept {
+    const auto a = static_cast<std::uint32_t>(lhs);
+    const auto b = static_cast<std::uint32_t>(rhs);
+    if (b == 0) {
+        return ~0ULL;
+    }
+    return sign_extend_32(a / b);
+}
+
+[[nodiscard]] constexpr std::uint64_t rem_s32(
+    std::uint64_t lhs,
+    std::uint64_t rhs
+) noexcept {
+    const auto a = static_cast<std::int32_t>(static_cast<std::uint32_t>(lhs));
+    const auto b = static_cast<std::int32_t>(static_cast<std::uint32_t>(rhs));
+    if (b == 0) {
+        return sign_extend_32(static_cast<std::uint32_t>(a));
+    }
+    if (a == std::numeric_limits<std::int32_t>::min() && b == -1) {
+        return 0ULL;
+    }
+    return sign_extend_32(static_cast<std::uint32_t>(a % b));
+}
+
+[[nodiscard]] constexpr std::uint64_t rem_u32(
+    std::uint64_t lhs,
+    std::uint64_t rhs
+) noexcept {
+    const auto a = static_cast<std::uint32_t>(lhs);
+    const auto b = static_cast<std::uint32_t>(rhs);
+    if (b == 0) {
+        return sign_extend_32(a);
+    }
+    return sign_extend_32(a % b);
 }
 
 [[nodiscard]] ExceptionCode map_load_error(MemoryError error) noexcept {
@@ -464,6 +626,86 @@ std::optional<TrapInfo> execute_instruction(
             hart.set_pc(next_pc);
             return std::nullopt;
         }
+
+        // M extension — 64-bit multiply / divide
+        case Opcode::Mul:
+            hart.write_register(inst.rd, rs1_val * rs2_val);
+            hart.set_pc(next_pc);
+            return std::nullopt;
+
+        case Opcode::Mulh:
+            hart.write_register(
+                inst.rd,
+                mulh_s64(
+                    static_cast<std::int64_t>(rs1_val),
+                    static_cast<std::int64_t>(rs2_val)
+                )
+            );
+            hart.set_pc(next_pc);
+            return std::nullopt;
+
+        case Opcode::Mulhsu:
+            hart.write_register(
+                inst.rd,
+                mulhsu_64(static_cast<std::int64_t>(rs1_val), rs2_val)
+            );
+            hart.set_pc(next_pc);
+            return std::nullopt;
+
+        case Opcode::Mulhu:
+            hart.write_register(inst.rd, mul_u64_full(rs1_val, rs2_val).hi);
+            hart.set_pc(next_pc);
+            return std::nullopt;
+
+        case Opcode::Div:
+            hart.write_register(inst.rd, div_s64(rs1_val, rs2_val));
+            hart.set_pc(next_pc);
+            return std::nullopt;
+
+        case Opcode::Divu:
+            hart.write_register(inst.rd, div_u64(rs1_val, rs2_val));
+            hart.set_pc(next_pc);
+            return std::nullopt;
+
+        case Opcode::Rem:
+            hart.write_register(inst.rd, rem_s64(rs1_val, rs2_val));
+            hart.set_pc(next_pc);
+            return std::nullopt;
+
+        case Opcode::Remu:
+            hart.write_register(inst.rd, rem_u64(rs1_val, rs2_val));
+            hart.set_pc(next_pc);
+            return std::nullopt;
+
+        // M extension — 32-bit word multiply / divide
+        case Opcode::Mulw: {
+            const std::uint32_t res =
+                static_cast<std::uint32_t>(rs1_val) *
+                static_cast<std::uint32_t>(rs2_val);
+            hart.write_register(inst.rd, sign_extend_32(res));
+            hart.set_pc(next_pc);
+            return std::nullopt;
+        }
+
+        case Opcode::Divw:
+            hart.write_register(inst.rd, div_s32(rs1_val, rs2_val));
+            hart.set_pc(next_pc);
+            return std::nullopt;
+
+        case Opcode::Divuw:
+            hart.write_register(inst.rd, div_u32(rs1_val, rs2_val));
+            hart.set_pc(next_pc);
+            return std::nullopt;
+
+        case Opcode::Remw:
+            hart.write_register(inst.rd, rem_s32(rs1_val, rs2_val));
+            hart.set_pc(next_pc);
+            return std::nullopt;
+
+        case Opcode::Remuw:
+            hart.write_register(inst.rd, rem_u32(rs1_val, rs2_val));
+            hart.set_pc(next_pc);
+            return std::nullopt;
 
         // Memory ordering: architectural no-op in single-Hart non-cached interpreter
         case Opcode::Fence:
