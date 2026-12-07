@@ -1,6 +1,6 @@
 # WUWACP — Implementation Roadmap
 
-> **Everything below is PLANNED as of 2026-11-16. No implementation, compilation, boot, or test has been run in WUWACP.** Each phase is gated by observed tests, not dates or optimistic progress.
+> **Status as of 2026-12-07:** Phase 0 build/test harness and Phase 1 (`rv64imac_zicsr_zifencei` single-hart interpreter) are **implemented and verified by local CTest unit suites** (`4/4 PASS` on Windows MinGW-W64 `g++ 14.2.0` + CMake/Ninja/CTest). External QEMU `virt` / `riscv-tests` differential verification and Phases 2–8 remain **PLANNED / NOT_RUN**. Each phase is gated by observed tests, not dates or optimistic progress.
 
 ## Definition of done for every phase
 
@@ -86,12 +86,13 @@
 
 TLB + ASID invalidation; GDB remote protocol; snapshot/replay; VirtIO GPU/tablet/keyboard; multi-Hart/PLIC/SBI IPI; basic-block cache/JIT. Each needs a separate design and validation milestone. None is required to finish Phase 6.
 
-## Verification matrix (to be filled with actual results)
+## Verification matrix (actual recorded status as of 2026-12-07)
 
 | Area | Reference | WUWACP result | Status |
 | --- | --- | --- | --- |
-| RV64IMAC instruction semantics | RISC-V ISA specs/tests, QEMU | — | NOT_RUN |
-| CSR/traps/privilege | Privileged ISA, QEMU | — | NOT_RUN |
+| RV64IMAC + Zicsr/Zifencei local unit tests | RISC-V Unprivileged Spec | `cpu_state`, `decoder`, `cpu_execute`, `csr` (`4/4` CTest, 0 warnings under `-Wall -Wextra -Wpedantic -Wconversion`, MinGW-W64 `g++ 14.2.0`) | PASS (local unit tests) |
+| RV64IMAC external ISA / QEMU differential | `riscv-tests`, QEMU | — | NOT_RUN |
+| CSR/traps/privilege (M/S/U) | Privileged ISA, QEMU | — | NOT_RUN |
 | Sv39/page faults | Privileged ISA, WUWAOS tests | — | NOT_RUN |
 | UART/MMIO | QEMU `virt`, WUWAOS UART driver | — | NOT_RUN |
 | Timer/PLIC | SBI + QEMU `virt` | — | NOT_RUN |
@@ -101,4 +102,4 @@ TLB + ASID invalidation; GDB remote protocol; snapshot/replay; VirtIO GPU/tablet
 
 ## Next concrete work package
 
-**Phase 0 first.** Build the minimal executable/test harness, define Guest Physical Memory APIs and CPU state, capture a stable QEMU baseline, then start RV64I. Do not jump straight into WUWAOS boot and patch symptoms until it appears to work.
+**Phase 2 next (Physical Bus / RAM / UART / ELF)** — implement bounds-checked Guest RAM, Physical Bus routing, 16550 UART, ELF64 `PT_LOAD` loader, and run a bare-metal RV64 `Hello World` guest binary. In parallel or as soon as a RISC-V toolchain + QEMU environment is available, record the Phase 0 QEMU `virt` baseline and run external `riscv-tests` against the Phase 1 interpreter.

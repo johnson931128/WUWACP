@@ -3,11 +3,13 @@
 ![Language](https://img.shields.io/badge/language-C%2B%2B20-00599C?logo=cplusplus&logoColor=white)
 ![Architecture](https://img.shields.io/badge/guest-RISC--V%20RV64-283272)
 ![Scope](https://img.shields.io/badge/scope-full--system%20emulator-555)
-![Status](https://img.shields.io/badge/status-planning-orange)
+![Status](https://img.shields.io/badge/status-phase%201%20cpu%20interpreter-blue)
 
 **WUWACP (WUWA Computing Platform)** is a from-scratch, C++20 RISC-V full-system emulator project. Its first long-term compatibility target is [WUWAOS](https://github.com/johnson931128/WUWAOS), an educational RV64 operating system currently run on QEMU's `virt` machine.
 
-> **Status: repository foundation / design stage.** No CPU interpreter, bootable virtual machine, or working build is implemented yet. Everything under “Planned architecture” and “Roadmap” describes intended work, not completed features.
+> **Status (2026-12-07): Phase 1 CPU interpreter implemented and unit-tested.**
+> - **Implemented & Verified (local CTest):** C++20/CMake/Ninja/CTest build, `MemoryInterface`, `Hart` two-stage fetch/step loop, `rv64imac_zicsr_zifencei` + system instruction decoder, RV64IMAC + Zicsr + Zifencei single-hart executor, and baseline `CsrFile`.
+> - **Not yet run / Planned:** external QEMU `virt` / `riscv-tests` differential verification, physical bus/RAM/UART/ELF loader (Phase 2), privileged M/S/U trap handling (Phase 3), Sv39 MMU (Phase 4), timer/PLIC/VirtIO (Phases 5–7).
 
 中文簡介：WUWACP 計畫以 C++20 從零實作 RISC-V 64-bit 全系統模擬器，逐步支援 CPU、特權模式、Sv39 MMU、記憶體映射裝置與 VirtIO，最終在不修改 WUWAOS 核心的情況下啟動系統。初期以正確性、可觀測性與可測試性為優先，而非執行速度。
 
@@ -85,9 +87,21 @@ The concrete device map and device-tree layout will be validated against the QEM
 
 ## Building and running
 
-**Not available yet.** The repository intentionally contains documentation and planning files only. There is no `CMakeLists.txt`, working `minirv` executable, runnable firmware, or validated build command at this stage.
+Verified on Windows with `g++ (MinGW-W64) 14.2.0`, CMake, Ninja, and CTest:
 
-The proposed stack is C++20 + CMake + Ninja + CTest on Linux first. Once Phase 0 introduces an actual build, this section will be replaced with commands that have been executed and checked.
+```bash
+cmake -S . -B build -G Ninja
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+Current CTest suites (`4/4 PASS` on 2026-12-07):
+- `cpu_state` — Hart GPR/PC reset, `x0` invariant, bounds checks
+- `decoder` — 32-bit RV64IMA/Zicsr/Zifencei/System and 16-bit RV64C decoding and illegal encodings
+- `cpu_execute` — RV64I, RV64M, RV64A (single-hart LR/SC and AMO), RV64C mixed-width execution, two-stage fetch boundaries, and traps
+- `csr` — `CsrFile` and Zicsr read/write/read-only semantics and counter retirement
+
+Linux builds and external QEMU / `riscv-tests` differential suites are `NOT_RUN`. There is no bootable machine CLI or ELF loader yet (planned for Phase 2).
 
 ## Verification approach
 
