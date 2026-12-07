@@ -304,6 +304,56 @@ template <typename OpFn>
     return std::nullopt;
 }
 
+[[nodiscard]] std::optional<TrapInfo> execute_csrrw(
+    Hart& hart,
+    const DecodedInstruction& inst,
+    std::uint64_t write_value
+) {
+    // Per Zicsr spec, CSRRW/CSRRWI must NOT read the CSR when rd == x0.
+    std::uint64_t old_value = 0;
+    if (inst.rd != 0) {
+        const auto read_val = hart.csrs().read(inst.csr);
+        if (!read_val.has_value()) {
+            return TrapInfo{ExceptionCode::IllegalInstruction, inst.raw};
+        }
+        old_value = *read_val;
+    }
+
+    if (!hart.csrs().write(inst.csr, write_value)) {
+        return TrapInfo{ExceptionCode::IllegalInstruction, inst.raw};
+    }
+
+    hart.write_register(inst.rd, old_value);
+    hart.set_pc(hart.pc() + inst.length);
+    return std::nullopt;
+}
+
+[[nodiscard]] std::optional<TrapInfo> execute_csrrsc(
+    Hart& hart,
+    const DecodedInstruction& inst,
+    std::uint64_t mask,
+    bool should_write,
+    bool is_set
+) {
+    // Per Zicsr spec, CSRRS/CSRRC/CSRRSI/CSRRCI always read the CSR, and only
+    // attempt a write when rs1 != x0 (or uimm != 0 for immediate forms).
+    const auto read_val = hart.csrs().read(inst.csr);
+    if (!read_val.has_value()) {
+        return TrapInfo{ExceptionCode::IllegalInstruction, inst.raw};
+    }
+
+    if (should_write) {
+        const std::uint64_t updated = is_set ? (*read_val | mask) : (*read_val & ~mask);
+        if (!hart.csrs().write(inst.csr, updated)) {
+            return TrapInfo{ExceptionCode::IllegalInstruction, inst.raw};
+        }
+    }
+
+    hart.write_register(inst.rd, *read_val);
+    hart.set_pc(hart.pc() + inst.length);
+    return std::nullopt;
+}
+
 } // namespace
 
 std::optional<TrapInfo> execute_instruction(
@@ -917,6 +967,20 @@ std::optional<TrapInfo> execute_instruction(
             return execute_amo_d(hart, memory, inst, [](std::uint64_t lhs, std::uint64_t rhs) {
                 return lhs > rhs ? lhs : rhs;
             });
+
+        // Zicsr — Control and status register instructions
+        case Opcode::Csrrw:
+            return execute_csrrw(hart, inst, rs1_val);
+        case Opcode::Csrrs:
+            return execute_csrrsc(hart, inst, rs1_val, inst.rs1 != 0, /*is_set=*/true);
+        case Opcode::Csrrc:
+            return execute_csrrsc(hart, inst, rs1_val, inst.rs1 != 0, /*is_set=*/false);
+        case Opcode::Csrrwi:
+            return execute_csrrw(hart, inst, imm_u);
+        case Opcode::Csrrsi:
+            return execute_csrrsc(hart, inst, imm_u, imm_u != 0, /*is_set=*/true);
+        case Opcode::Csrrci:
+            return execute_csrrsc(hart, inst, imm_u, imm_u != 0, /*is_set=*/false);
 
         // Memory ordering: architectural no-op in single-Hart non-cached interpreter
         case Opcode::Fence:

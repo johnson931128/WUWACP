@@ -1,5 +1,6 @@
 #pragma once
 
+#include "wuwacp/cpu/csr.hpp"
 #include "wuwacp/cpu/decoder.hpp"
 #include "wuwacp/cpu/exception.hpp"
 #include "wuwacp/memory/memory_interface.hpp"
@@ -53,6 +54,12 @@ public:
 
     void clear_reservation() noexcept;
 
+    [[nodiscard]]
+    CsrFile& csrs() noexcept;
+
+    [[nodiscard]]
+    const CsrFile& csrs() const noexcept;
+
     // Executes one fetch -> decode -> execute cycle against guest memory.
     // On any trap or fault, PC remains at the faulting instruction's PC.
     [[nodiscard]]
@@ -62,6 +69,7 @@ private:
     std::array<std::uint64_t, 32> registers_{};
     std::uint64_t pc_ = 0;
     std::optional<std::uint64_t> reservation_address_{};
+    CsrFile csrs_{};
 };
 
 } // namespace wuwacp

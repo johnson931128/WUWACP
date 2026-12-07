@@ -42,6 +42,7 @@ void Hart::reset(std::uint64_t reset_pc) noexcept {
     registers_.fill(0);
     pc_ = reset_pc;
     reservation_address_.reset();
+    csrs_.reset();
 }
 
 std::uint64_t Hart::read_register(
@@ -80,6 +81,14 @@ bool Hart::has_reservation(std::uint64_t address) const noexcept {
 
 void Hart::clear_reservation() noexcept {
     reservation_address_.reset();
+}
+
+CsrFile& Hart::csrs() noexcept {
+    return csrs_;
+}
+
+const CsrFile& Hart::csrs() const noexcept {
+    return csrs_;
 }
 
 StepResult Hart::step(MemoryInterface& memory) {
@@ -148,12 +157,14 @@ StepResult Hart::step(MemoryInterface& memory) {
         );
     }
 
+    csrs_.begin_instruction();
     if (const auto trap = execute_instruction(*this, memory, *decoded);
         trap.has_value()) {
         clear_reservation();
         return make_trap_result(fetch_pc, raw, length, decoded, *trap);
     }
 
+    csrs_.on_instruction_retired();
     StepResult result{};
     result.status = StepStatus::Retired;
     result.instruction_pc = fetch_pc;

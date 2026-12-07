@@ -9,6 +9,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Emulator core library
 add_library(wuwacp_core
+    src/cpu/csr.cpp
     src/cpu/decoder.cpp
     src/cpu/executor.cpp
     src/cpu/hart.cpp
@@ -68,4 +69,17 @@ target_link_libraries(cpu_execute_test
 add_test(
     NAME cpu_execute
     COMMAND cpu_execute_test
+)
+
+add_executable(csr_test
+    tests/csr_test.cpp
+)
+
+target_link_libraries(csr_test
+    PRIVATE wuwacp_core
+)
+
+add_test(
+    NAME csr
+    COMMAND csr_test
 )
