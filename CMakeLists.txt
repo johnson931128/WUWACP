@@ -13,6 +13,7 @@ add_library(wuwacp_core
     src/cpu/decoder.cpp
     src/cpu/executor.cpp
     src/cpu/hart.cpp
+    src/devices/uart_tx.cpp
 )
 
 target_include_directories(wuwacp_core

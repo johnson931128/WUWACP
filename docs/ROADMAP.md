@@ -2,6 +2,8 @@
 
 > **Status as of 2026-12-07:** Phase 0 build/test harness and Phase 1 (`rv64imac_zicsr_zifencei` single-hart interpreter) are **implemented and verified by local CTest unit suites** (`4/4 PASS` on Windows MinGW-W64 `g++ 14.2.0` + CMake/Ninja/CTest). External QEMU `virt` / `riscv-tests` differential verification and Phases 2–8 remain **PLANNED / NOT_RUN**. Each phase is gated by observed tests, not dates or optimistic progress.
 
+> **Workbench update (2026-12-09):** Its flat RAM and minimal UART TX route have passed Linux runner and GUI tests. This is not full-system Phase 2 acceptance; ELF boot and QEMU differential verification remain pending.
+
 ## Definition of done for every phase
 
 - The requested behavior exists in source and has a reproducible test.
@@ -94,7 +96,7 @@ TLB + ASID invalidation; GDB remote protocol; snapshot/replay; VirtIO GPU/tablet
 | RV64IMAC external ISA / QEMU differential | `riscv-tests`, QEMU | — | NOT_RUN |
 | CSR/traps/privilege (M/S/U) | Privileged ISA, QEMU | — | NOT_RUN |
 | Sv39/page faults | Privileged ISA, WUWAOS tests | — | NOT_RUN |
-| UART/MMIO | QEMU `virt`, WUWAOS UART driver | — | NOT_RUN |
+| Full-system UART/MMIO | QEMU `virt`, WUWAOS UART driver | — | NOT_RUN |
 | Timer/PLIC | SBI + QEMU `virt` | — | NOT_RUN |
 | VirtIO block | VirtIO spec + WUWAOS driver | — | NOT_RUN |
 | Direct kernel boot | WUWAOS `make run` | — | NOT_RUN |

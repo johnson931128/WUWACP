@@ -37,3 +37,25 @@ assert limit["status"] == "limit" and limit["retired"] == 12
 _, memory, outside = run([0x02A00513], "memory 80000000\nmemory ffffffffffffffff\nquit\n")
 assert memory["bytes"][:5] == ["0x13", "0x5", "0xa0", "0x2", "0x0"]
 assert "error" in outside
+
+# lui t0,0x10000; lbu t1,5(t0); addi t1,zero,65; sb t1,0(t0); ebreak
+uart = [0x100002B7, 0x0052C303, 0x04100313, 0x00628023, 0x00100073]
+_, ready, stopped, reset = run(uart, "run 2\nrun 10\nreset\nquit\n")
+assert ready["status"] == "limit" and ready["registers"][6] == "0x60", ready
+assert ready["uart_hex"] == ""
+assert stopped["last"]["trap"]["name"] == "breakpoint"
+assert stopped["uart_hex"] == "41" and not stopped["uart_truncated"]
+assert reset["uart_hex"] == ""
+
+# Word transfers, writes to LSR, and instruction fetches must not touch TX.
+for op, cause in (
+    (0x0062A023, "store-amo-access-fault"),  # sw t1,0(t0)
+    (0x006282A3, "store-amo-access-fault"),  # sb t1,5(t0)
+    (0x00028067, "instruction-access-fault"),  # jalr zero,0(t0)
+):
+    _, fault = run([uart[0], uart[2], op], "run 10\nquit\n")
+    assert fault["last"]["trap"]["name"] == cause and fault["uart_hex"] == "", fault
+
+# Repeated TX output is bounded and remains separate from JSON framing.
+_, burst = run([uart[0], uart[2], uart[3], 0xFFDFF06F], "run 10000\nquit\n")
+assert burst["uart_truncated"] and burst["uart_hex"] == "41" * 4096

@@ -1,7 +1,9 @@
 #include "wuwacp/cpu/hart.hpp"
+#include "wuwacp/devices/uart_tx.hpp"
 
 #include <charconv>
 #include <cstdint>
+#include <deque>
 #include <fstream>
 #include <iostream>
 #include <optional>
@@ -19,6 +21,10 @@ constexpr std::uint64_t origin = 0x80000000;
 constexpr std::size_t ram_size = 1024 * 1024;
 constexpr std::size_t image_limit = ram_size - 64 * 1024;
 constexpr unsigned run_limit = 100000;
+// QEMU virt's UART0 MMIO window.
+constexpr std::uint64_t uart_base = 0x10000000;
+constexpr std::uint64_t uart_extent = 0x100;
+constexpr std::size_t log_capacity = 4096;
 
 class Ram final : public wuwacp::MemoryInterface {
 public:
@@ -77,12 +83,90 @@ private:
     std::vector<std::uint8_t> bytes_;
 };
 
+class WorkbenchBus final : public wuwacp::MemoryInterface {
+public:
+    WorkbenchBus(Ram& ram, wuwacp::UartTx& uart) : ram_(ram), uart_(uart) {}
+
+    MemoryResult<std::uint8_t> read_u8(std::uint64_t addr, AccessType type) override {
+        if (!in_uart(addr)) return ram_.read_u8(addr, type);
+        if (type == AccessType::Load) {
+            const auto value = uart_.read(addr - uart_base);
+            if (value) return MemoryResult<std::uint8_t>::success(*value);
+        }
+        return MemoryResult<std::uint8_t>::failure(MemoryError::AccessFault);
+    }
+
+    MemoryError write_u8(std::uint64_t addr, std::uint8_t value) override {
+        if (!in_uart(addr)) return ram_.write_u8(addr, value);
+        return uart_.write(addr - uart_base, value) ? MemoryError::None : MemoryError::AccessFault;
+    }
+
+    MemoryResult<std::uint16_t> read_u16(std::uint64_t addr, AccessType type) override {
+        if (in_uart(addr)) return MemoryResult<std::uint16_t>::failure(MemoryError::AccessFault);
+        return ram_.read_u16(addr, type);
+    }
+    MemoryError write_u16(std::uint64_t addr, std::uint16_t value) override {
+        if (in_uart(addr)) return MemoryError::AccessFault;
+        return ram_.write_u16(addr, value);
+    }
+
+    MemoryResult<std::uint32_t> read_u32(std::uint64_t addr, AccessType type) override {
+        if (in_uart(addr)) return MemoryResult<std::uint32_t>::failure(MemoryError::AccessFault);
+        return ram_.read_u32(addr, type);
+    }
+    MemoryError write_u32(std::uint64_t addr, std::uint32_t value) override {
+        if (in_uart(addr)) return MemoryError::AccessFault;
+        return ram_.write_u32(addr, value);
+    }
+
+    MemoryResult<std::uint64_t> read_u64(std::uint64_t addr, AccessType type) override {
+        if (in_uart(addr)) return MemoryResult<std::uint64_t>::failure(MemoryError::AccessFault);
+        return ram_.read_u64(addr, type);
+    }
+    MemoryError write_u64(std::uint64_t addr, std::uint64_t value) override {
+        if (in_uart(addr)) return MemoryError::AccessFault;
+        return ram_.write_u64(addr, value);
+    }
+
+private:
+    static bool in_uart(std::uint64_t addr) noexcept {
+        return addr >= uart_base && addr - uart_base < uart_extent;
+    }
+
+    Ram& ram_;
+    wuwacp::UartTx& uart_;
+};
+
+class SerialLog {
+public:
+    void push(std::uint8_t value) {
+        if (bytes_.size() == log_capacity) {
+            bytes_.pop_front();
+            truncated_ = true;
+        }
+        bytes_.push_back(value);
+    }
+
+    void write_json(std::ostream& output) const {
+        constexpr std::string_view digits = "0123456789abcdef";
+        output << ",\"uart_hex\":\"";
+        for (const auto byte : bytes_) {
+            output << digits[byte >> 4U] << digits[byte & 0xfU];
+        }
+        output << "\",\"uart_truncated\":" << (truncated_ ? "true" : "false");
+    }
+
+private:
+    std::deque<std::uint8_t> bytes_;
+    bool truncated_ = false;
+};
+
 void hex_json(std::uint64_t value) {
     std::cout << "\"0x" << std::hex << value << std::dec << '"';
 }
 
 void emit(const wuwacp::Hart& hart, std::string_view status, unsigned retired,
-          const std::optional<wuwacp::StepResult>& last) {
+          const std::optional<wuwacp::StepResult>& last, const SerialLog& serial) {
     std::cout << "{\"status\":\"" << status << "\",\"retired\":" << retired << ",\"pc\":";
     hex_json(hart.pc());
     std::cout << ",\"registers\":[";
@@ -110,6 +194,7 @@ void emit(const wuwacp::Hart& hart, std::string_view status, unsigned retired,
     } else {
         std::cout << "null";
     }
+    serial.write_json(std::cout);
     std::cout << "}\n" << std::flush;
 }
 
@@ -137,6 +222,9 @@ int main(int argc, char** argv) {
     }
 
     Ram ram(std::vector<std::uint8_t>{});
+    SerialLog serial;
+    wuwacp::UartTx uart([&serial](std::uint8_t byte) { serial.push(byte); });
+    WorkbenchBus bus(ram, uart);
     wuwacp::Hart hart;
     std::optional<wuwacp::StepResult> last;
     const auto reset = [&] {
@@ -144,15 +232,16 @@ int main(int argc, char** argv) {
         hart.reset(origin);
         hart.write_register(2, origin + ram_size);
         last.reset();
+        serial = SerialLog{};
     };
     reset();
-    emit(hart, "ready", 0, last);
+    emit(hart, "ready", 0, last, serial);
     for (std::string line; std::getline(std::cin, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line == "quit") break;
         if (line == "reset") {
             reset();
-            emit(hart, "ready", 0, last);
+            emit(hart, "ready", 0, last, serial);
             continue;
         }
         if (line.starts_with("memory ")) {
@@ -192,9 +281,9 @@ int main(int argc, char** argv) {
         }
         unsigned retired = 0;
         while (retired < count && (!last || last->retired())) {
-            last = hart.step(ram);
+            last = hart.step(bus);
             if (last->retired()) ++retired;
         }
-        emit(hart, last && !last->retired() ? "trap" : (running ? "limit" : "stepped"), retired, last);
+        emit(hart, last && !last->retired() ? "trap" : (running ? "limit" : "stepped"), retired, last, serial);
     }
 }

@@ -60,5 +60,15 @@ try:
     wait_for_build()
     assert app.runner is None
     assert "unknown_instruction" in app.errors.get("1.0", "end")
+    app.editor.delete("1.0", "end")
+    example = Path(__file__).resolve().parents[1] / "workbench/examples/uart_hello.s"
+    app.editor.insert("1.0", example.read_text())
+    app.build_button.invoke()
+    wait_for_build()
+    app.controls[1].invoke()  # Run actual guest code, including the LSR polling loop.
+    assert app.serial.get("1.0", "end-1c") == "A"
+    assert app.snapshot["uart_hex"] == "41" and "breakpoint" in app.state.get()
+    app.controls[2].invoke()
+    assert app.serial.get("1.0", "end-1c") == ""
 finally:
     app.close()

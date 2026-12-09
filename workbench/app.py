@@ -81,6 +81,7 @@ class Workbench:
         self.last = tk.StringVar(value="Last instruction: —")
         self.address = tk.StringVar(value="0x80000000")
         self.memory = tk.StringVar(value="—")
+        self.serial_title = tk.StringVar(value="UART TX")
         self.setup()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
@@ -160,6 +161,10 @@ class Workbench:
         view.pack(side="left")
         self.controls.append(view)
         ttk.Label(right, textvariable=self.memory, font="TkFixedFont", wraplength=280).pack(anchor="w")
+        ttk.Label(right, textvariable=self.serial_title).pack(anchor="w", pady=(7, 2))
+        self.serial = tk.Text(right, height=3, state="disabled", wrap="char", font="TkFixedFont",
+                              background="#172433", foreground="#e5ecf4", padx=6, pady=4)
+        self.serial.pack(fill="x")
         ttk.Label(frame, textvariable=self.state).pack(anchor="w", pady=(9, 0))
         self.toggle_controls()
 
@@ -189,6 +194,17 @@ class Workbench:
         self.errors.insert("1.0", value)
         self.errors.configure(state="disabled")
 
+    def show_serial(self, uart_hex="", truncated=False):
+        text = bytes.fromhex(uart_hex).decode("utf-8", errors="replace")
+        self.serial_title.set("UART TX  (last 4 KiB)" if truncated else "UART TX")
+        current = self.serial.get("1.0", "end-1c")
+        if text != current:
+            self.serial.configure(state="normal")
+            self.serial.delete("1.0", "end")
+            self.serial.insert("1.0", text)
+            self.serial.see("end")
+            self.serial.configure(state="disabled")
+
     def release_session(self):
         if self.runner is not None:
             self.runner.close()
@@ -205,6 +221,7 @@ class Workbench:
         self.pc.set("PC  •  —")
         self.last.set("Last instruction: —")
         self.memory.set("—")
+        self.show_serial()
         self.editor.tag_remove("next", "1.0", "end")
         for i, name in enumerate(ABI):
             self.regs.item(str(i), values=(f"x{i}  {name}", "—"), tags=())
@@ -280,6 +297,7 @@ class Workbench:
     def render(self, result, refresh_memory=True):
         previous = self.snapshot["registers"] if self.snapshot else result["registers"]
         self.snapshot = result
+        self.show_serial(result["uart_hex"], result["uart_truncated"])
         self.pc.set(f"PC  •  {result['pc']}")
         last = result["last"]
         if last is None:
