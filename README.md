@@ -1,132 +1,74 @@
-# WUWACP
+<p align="center">
+  <img src="docs/assets/wuwacp-logo.svg" width="112" height="112" alt="WUWACP processor logo">
+</p>
 
-![Language](https://img.shields.io/badge/language-C%2B%2B20-00599C?logo=cplusplus&logoColor=white)
-![Architecture](https://img.shields.io/badge/guest-RISC--V%20RV64-283272)
-![Scope](https://img.shields.io/badge/scope-full--system%20emulator-555)
-![Status](https://img.shields.io/badge/status-phase%201%20cpu%20interpreter-blue)
+<h1 align="center">WUWACP</h1>
 
-**WUWACP (WUWA Computing Platform)** is a from-scratch, C++20 RISC-V full-system emulator project. Its first long-term compatibility target is [WUWAOS](https://github.com/johnson931128/WUWAOS), an educational RV64 operating system currently run on QEMU's `virt` machine.
+<p align="center">
+  <strong>A from-scratch RV64 emulator built in C++20</strong><br>
+  Step through RISC-V assembly today. Work toward booting WUWAOS on a QEMU virt-compatible machine.
+</p>
 
-> **Status (2026-12-07): Phase 1 CPU interpreter implemented and unit-tested.**
-> - **Implemented & Verified (local CTest):** C++20/CMake/Ninja/CTest build, `MemoryInterface`, `Hart` two-stage fetch/step loop, `rv64imac_zicsr_zifencei` + system instruction decoder, RV64IMAC + Zicsr + Zifencei single-hart executor, and baseline `CsrFile`.
-> - **Not yet run / Planned:** external QEMU `virt` / `riscv-tests` differential verification, physical bus/RAM/UART/ELF loader (Phase 2), privileged M/S/U trap handling (Phase 3), Sv39 MMU (Phase 4), timer/PLIC/VirtIO (Phases 5–7).
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="docs/WORKBENCH.md">Workbench guide</a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture</a> ·
+  <a href="docs/ROADMAP.md">Roadmap</a>
+</p>
 
-中文簡介：WUWACP 計畫以 C++20 從零實作 RISC-V 64-bit 全系統模擬器，逐步支援 CPU、特權模式、Sv39 MMU、記憶體映射裝置與 VirtIO，最終在不修改 WUWAOS 核心的情況下啟動系統。初期以正確性、可觀測性與可測試性為優先，而非執行速度。
+**WUWACP (WUWA Computing Platform)** models the architectural behavior of a RISC-V computer, not the timing of a specific processor. The same CPU core powers the desktop assembly workbench and will be used in the planned full-system emulator.
 
-## Goals
+WUWACP 是從零實作的 RISC-V 64 位元模擬器。現在可以在桌面工作臺單步跑組語、看暫存器和記憶體；長期目標是不修改核心就能啟動 [WUWAOS](https://github.com/johnson931128/WUWAOS)。
 
-- Emulate the **architectural behavior** of an RV64 computer, not gate-level hardware or cycle-accurate microarchitecture.
-- Begin with an instruction-by-instruction interpreter; treat JIT and performance optimizations as later work.
-- Support the WUWAOS toolchain's `rv64imac_zicsr_zifencei` target, required privileged ISA behavior, and Sv39 virtual memory.
-- Reproduce the **relevant** QEMU `virt` platform contracts: guest physical address map, UART, timers, interrupt controller, device tree, and VirtIO MMIO.
-- First boot a self-contained bare-metal program, then reach a WUWAOS UART shell, then support its existing OpenSBI/flash/disk boot sequence.
-- Make correctness observable through architectural trace logs, isolated tests, and comparison against QEMU.
+## Quick start
 
-## Non-goals for the first release
+For the desktop workbench, install a C++20 compiler, CMake, Ninja, Python 3.10+ with Tkinter, and **GNU RISC-V binutils**. The host compiler builds WUWACP; the RISC-V tools assemble and link the guest program. See the [setup guide](docs/WORKBENCH.md#run-on-windows-or-linux) for Windows/Linux details and custom tool paths.
 
-Linux compatibility; multi-hart SMP; cycle-accurate pipelines and caches; dynamic binary translation; GPU, keyboard, tablet, or graphical desktop; universal compatibility with every `virt` device. These may be considered later, once the single-hart CLI path works.
+From the repository root:
 
-## Planned architecture
-
-```text
-              Guest: WUWAOS / bare-metal RV64 ELF
-                               |
-                               v
-+--------------------------------------------------------------+
-|                     WUWACP (host C++20)                      |
-|                                                              |
-|  +---------------------+    +----------------------------+   |
-|  | RV64 Hart           |    | Physical Bus               |   |
-|  | GPR / PC            |<-->| RAM / ROM                  |   |
-|  | Decode / Execute    |    | MMIO mapping               |   |
-|  | CSR / Trap          |    | DMA access                 |   |
-|  | Sv39 MMU            |    +----------------------------+   |
-|  +---------------------+                  |                  |
-|                                           v                  |
-|                             +----------------------------+   |
-|                             | MMIO Devices               |   |
-|                             | UART / Timer / PLIC        |   |
-|                             | VirtIO MMIO + Block Disk   |   |
-|                             +----------------------------+   |
-+--------------------------------------------------------------+
-                               |
-                               v
-             Host: Linux (first) / Windows (later)
+```sh
+cmake -S . -B build -G Ninja
+cmake --build build --target wuwacp_workbench
+python -m workbench.app
 ```
 
-The CPU must access devices through the physical bus rather than calling guest-specific OS functions. VirtIO must model guest-visible queues and DMA; it must not bypass the guest driver with host-side syscall forwarding. Guest faults and interrupts change guest architectural state; they must not crash the host.
+Click **Assemble**, then **Step**. The built-in example changes `a0` from `0` to `0x2a` (42) on the first step. The editor highlights the next source line when available, and the right pane shows the PC, changed registers, and a 16-byte RAM view. **Run** is bounded to 100,000 instructions per click; **Reset** reloads the initial state.
 
-See [Architecture](docs/ARCHITECTURE.md) for module boundaries, boot contracts, and compatibility assumptions.
+## Current status
 
-## Development roadmap
+| Component | Status |
+| --- | --- |
+| RV64 CPU | Single-hart interpreter with RV64IMAC, Zicsr, Zifencei, and baseline CSRs. |
+| Assembly workbench | Available. Runs local source in flat RAM through the existing interpreter, with step, run, reset, and guest trap reporting. |
+| Full-system boot | Not implemented. The `wuwacp` executable does not load ELF guests or boot WUWAOS. The workbench's flat RAM is separate from the planned `virt` platform. |
 
-| Phase | Target | Acceptance gate |
-| --- | --- | --- |
-| 0 | Project foundation | Documents, build/test design, QEMU baseline recorded |
-| 1 | RV64IMAC interpreter | Small instruction tests pass against a reference |
-| 2 | RAM, MMIO bus, ELF loader, UART | Bare-metal ELF prints over serial |
-| 3 | M/S/U privilege, CSRs, traps, minimal SBI | Controlled privilege transitions and trap tests pass |
-| 4 | Sv39 translation and page faults | Page-table and user/kernel isolation tests pass |
-| 5 | Timer and interrupts | Guest timer traps drive scheduling |
-| 6 | PLIC and VirtIO block | WUWAOS reaches an interactive UART shell |
-| 7 | Reset ROM, real OpenSBI and flash boot | Existing WUWAOS disk-boot path runs |
-| 8 | TLB, debugger, optional devices and optimization | Independent verification for each additional feature |
+## Architecture and next milestone
 
-See [Roadmap](docs/ROADMAP.md) for detailed prerequisites and test criteria. Phases are targets, not implementation claims.
+```text
+Available:  RV64 source → GNU RISC-V binutils → flat guest RAM ↔ RV64 hart
+                                                                   ↕
+                                                    step / run / PC / registers
 
-## WUWAOS compatibility target
+Planned:    guest ELF → machine + physical bus → RAM / UART / other MMIO
+```
 
-The current WUWAOS project builds RV64 code with `-march=rv64imac_zicsr_zifencei`, uses QEMU `-machine virt -m 128M`, and boots its kernel at `0x80200000`. Its CLI path uses an 16550-compatible UART, Sv39, SBI time services, PLIC and VirtIO block storage. It also has optional VirtIO graphics/input, which are explicitly deferred.
+The next full-system milestone is to **load a bare-metal RV64 ELF and have the guest print over UART**. Later work adds privilege modes and traps, Sv39, timers and interrupts, then PLIC and VirtIO block for an interactive WUWAOS shell. Booting through real OpenSBI and the existing flash/disk path is a separate milestone after direct boot. See the [architecture contract](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md) for the details and acceptance gates.
 
-Two distinct boot modes are planned:
+## Tests
 
-1. **Direct kernel boot (development shortcut):** load the WUWAOS ELF, set up a compatible S-mode entry environment and minimal SBI behavior, then execute the kernel. This is *not* full firmware emulation.
-2. **Firmware/disk boot (full-system target):** start in M-mode, execute real OpenSBI, hand off to the flash bootloader, read `/boot/kernel.elf` through VirtIO, and enter WUWAOS.
-
-The concrete device map and device-tree layout will be validated against the QEMU version used for the baseline; an approximate map is not considered proof of compatibility.
-
-## Building and running
-
-Verified on Windows with `g++ (MinGW-W64) 14.2.0`, CMake, Ninja, and CTest:
-
-```bash
-cmake -S . -B build -G Ninja
+```sh
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-Current CTest suites (`4/4 PASS` on 2026-12-07):
-- `cpu_state` — Hart GPR/PC reset, `x0` invariant, bounds checks
-- `decoder` — 32-bit RV64IMA/Zicsr/Zifencei/System and 16-bit RV64C decoding and illegal encodings
-- `cpu_execute` — RV64I, RV64M, RV64A (single-hart LR/SC and AMO), RV64C mixed-width execution, two-stage fetch boundaries, and traps
-- `csr` — `CsrFile` and Zicsr read/write/read-only semantics and counter retirement
+- **Linux:** 7/7 suites passed, including the real GNU toolchain and desktop workflow under Xvfb. The optional workbench tests report skipped when their tools or display are unavailable.
+- **Windows:** the four core suites passed on MinGW-W64 GCC 14.2. The desktop workbench has not been verified on native Windows.
+- **QEMU:** a bare-metal UART reference ran on QEMU `virt`; WUWACP full-system boot and instruction-by-instruction differential checks remain unverified.
 
-Linux builds and external QEMU / `riscv-tests` differential suites are `NOT_RUN`. There is no bootable machine CLI or ELF loader yet (planned for Phase 2).
+## References
 
-## RV64 Assembly Workbench
-
-The optional local desktop workbench uses the same CPU core to run assembly
-programs in flat RAM. Edit source, assemble with GNU RISC-V binutils, then
-step or run while inspecting PC, registers and memory. This is separate
-from the full-system boot path. See the [workbench setup guide](docs/WORKBENCH.md).
-
-## Verification approach
-
-- Instruction/CSR/MMU unit tests must include boundary values and failure paths.
-- Integration tests must report observable guest state, not merely “no crash.”
-- QEMU provides a behavioral reference, not an excuse to copy its source code.
-- Logs must distinguish **PASS**, **FAIL**, and **NOT_RUN**. Do not describe planned, simulated, or previously observed results as current test evidence.
-- Commit small, reviewable changes with clear test results.
-
-## Project documents
-
-- [AGENTS.md](AGENTS.md) — repository-specific rules for Codex and other coding agents.
-- [Architecture](docs/ARCHITECTURE.md) — planned hardware/software contracts.
-- [Roadmap](docs/ROADMAP.md) — phase gates and acceptance criteria.
-- [Repository metadata](docs/REPOSITORY_METADATA.md) — suggested GitHub description/topics.
-- [WUWAOS](https://github.com/johnson931128/WUWAOS) — initial guest OS.
-- [RISC-V specifications](https://docs.riscv.org/) · [QEMU `virt` documentation](https://www.qemu.org/docs/master/system/riscv/virt.html) · [RISC-V SBI specification](https://github.com/riscv-non-isa/riscv-sbi-doc)
+[WUWAOS](https://github.com/johnson931128/WUWAOS) · [RISC-V specifications](https://docs.riscv.org/) · [QEMU virt](https://www.qemu.org/docs/master/system/riscv/virt.html) · [RISC-V SBI](https://github.com/riscv-non-isa/riscv-sbi-doc) · [Repository notes](docs/REPOSITORY_METADATA.md)
 
 ## License
 
-A license has not yet been selected for WUWACP. This repository is not implicitly licensed under WUWAOS's license.
+WUWACP does not yet declare a license. WUWAOS's license does not apply to this repository.
