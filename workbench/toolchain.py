@@ -44,6 +44,7 @@ def assemble(source: str, directory: Path, prefix: str) -> Program:
                 [str(Path(executable).resolve()), *args], cwd=directory,
                 capture_output=True, encoding="utf-8", errors="replace",
                 env={**os.environ, "LC_ALL": "C"}, timeout=8,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise BuildError(f"{tool}: {exc}") from exc

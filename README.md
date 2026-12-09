@@ -103,6 +103,13 @@ Current CTest suites (`4/4 PASS` on 2026-12-07):
 
 Linux builds and external QEMU / `riscv-tests` differential suites are `NOT_RUN`. There is no bootable machine CLI or ELF loader yet (planned for Phase 2).
 
+## RV64 Assembly Workbench
+
+The optional local desktop workbench uses the same CPU core to run assembly
+programs in flat RAM. Edit source, assemble with GNU RISC-V binutils, then
+step or run while inspecting PC, registers and memory. This is separate
+from the full-system boot path. See the [workbench setup guide](docs/WORKBENCH.md).
+
 ## Verification approach
 
 - Instruction/CSR/MMU unit tests must include boundary values and failure paths.

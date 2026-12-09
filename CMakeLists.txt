@@ -93,11 +93,14 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME workbench_runner
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/workbench_runner_test.py"
                 "$<TARGET_FILE:wuwacp_workbench>")
-endif()
 
-if(Python3_Interpreter_FOUND)
     add_test(NAME workbench_toolchain
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/workbench_toolchain_test.py"
                 "$<TARGET_FILE:wuwacp_workbench>")
     set_tests_properties(workbench_toolchain PROPERTIES SKIP_RETURN_CODE 77)
+
+    add_test(NAME workbench_gui
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/workbench_gui_test.py"
+                "$<TARGET_FILE:wuwacp_workbench>")
+    set_tests_properties(workbench_gui PROPERTIES SKIP_RETURN_CODE 77)
 endif()
