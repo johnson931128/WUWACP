@@ -34,6 +34,10 @@ python -m workbench.app
 
 Click **Assemble**, then **Step**. The built-in example changes `a0` from `0` to `0x2a` (42) on the first step. The editor highlights the next source line when available, and the right pane shows the PC, changed registers, and a 16-byte RAM view. **Run** is bounded to 100,000 instructions per click; **Reset** reloads the initial state.
 
+![WUWACP on Linux after one step: the assembly editor marks the next instruction and the CPU pane highlights a0 = 0x2a.](docs/assets/wuwacp-workbench.png)
+
+*Workbench on Linux after one step. In this example, the first instruction sets `a0` to `0x2a` (42).*
+
 ## Current status
 
 | Component | Status |
