@@ -1,5 +1,5 @@
 #include "wuwacp/cpu/hart.hpp"
-#include "wuwacp/devices/uart_tx.hpp"
+#include "wuwacp/devices/uart.hpp"
 
 #include <charconv>
 #include <cstdint>
@@ -85,7 +85,7 @@ private:
 
 class WorkbenchBus final : public wuwacp::MemoryInterface {
 public:
-    WorkbenchBus(Ram& ram, wuwacp::UartTx& uart) : ram_(ram), uart_(uart) {}
+    WorkbenchBus(Ram& ram, wuwacp::Uart& uart) : ram_(ram), uart_(uart) {}
 
     MemoryResult<std::uint8_t> read_u8(std::uint64_t addr, AccessType type) override {
         if (!in_uart(addr)) return ram_.read_u8(addr, type);
@@ -134,7 +134,7 @@ private:
     }
 
     Ram& ram_;
-    wuwacp::UartTx& uart_;
+    wuwacp::Uart& uart_;
 };
 
 class SerialLog {
@@ -166,7 +166,8 @@ void hex_json(std::uint64_t value) {
 }
 
 void emit(const wuwacp::Hart& hart, std::string_view status, unsigned retired,
-          const std::optional<wuwacp::StepResult>& last, const SerialLog& serial) {
+          const std::optional<wuwacp::StepResult>& last, const SerialLog& serial,
+          const wuwacp::Uart& uart) {
     std::cout << "{\"status\":\"" << status << "\",\"retired\":" << retired << ",\"pc\":";
     hex_json(hart.pc());
     std::cout << ",\"registers\":[";
@@ -195,7 +196,23 @@ void emit(const wuwacp::Hart& hart, std::string_view status, unsigned retired,
         std::cout << "null";
     }
     serial.write_json(std::cout);
-    std::cout << "}\n" << std::flush;
+    std::cout << ",\"uart_rx_pending\":" << uart.rx_pending() << "}\n" << std::flush;
+}
+
+std::optional<std::vector<std::uint8_t>> decode_rx(std::string_view hex) {
+    if (hex.empty() || hex.size() % 2 != 0 || hex.size() > 2 * wuwacp::Uart::receive_capacity) {
+        return std::nullopt;
+    }
+    std::vector<std::uint8_t> bytes;
+    bytes.reserve(hex.size() / 2);
+    for (std::size_t i = 0; i < hex.size(); i += 2) {
+        unsigned byte = 0;
+        const auto* first = hex.data() + i;
+        const auto parsed = std::from_chars(first, first + 2, byte, 16);
+        if (parsed.ec != std::errc{} || parsed.ptr != first + 2) return std::nullopt;
+        bytes.push_back(static_cast<std::uint8_t>(byte));
+    }
+    return bytes;
 }
 
 std::optional<std::vector<std::uint8_t>> read_image(const char* path) {
@@ -223,7 +240,7 @@ int main(int argc, char** argv) {
 
     Ram ram(std::vector<std::uint8_t>{});
     SerialLog serial;
-    wuwacp::UartTx uart([&serial](std::uint8_t byte) { serial.push(byte); });
+    wuwacp::Uart uart([&serial](std::uint8_t byte) { serial.push(byte); });
     WorkbenchBus bus(ram, uart);
     wuwacp::Hart hart;
     std::optional<wuwacp::StepResult> last;
@@ -233,15 +250,28 @@ int main(int argc, char** argv) {
         hart.write_register(2, origin + ram_size);
         last.reset();
         serial = SerialLog{};
+        uart.reset();
     };
     reset();
-    emit(hart, "ready", 0, last, serial);
+    emit(hart, "ready", 0, last, serial, uart);
     for (std::string line; std::getline(std::cin, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line == "quit") break;
         if (line == "reset") {
             reset();
-            emit(hart, "ready", 0, last, serial);
+            emit(hart, "ready", 0, last, serial, uart);
+            continue;
+        }
+        if (line.starts_with("rx ")) {
+            const auto bytes = decode_rx(std::string_view(line).substr(3));
+            if (!bytes) {
+                std::cout << "{\"error\":\"rx expects 1 to 16 bytes as hex pairs\"}\n";
+            } else if (!uart.enqueue_rx(*bytes)) {
+                std::cout << "{\"error\":\"UART RX queue full; let the guest read first\"}\n";
+            } else {
+                std::cout << "{\"uart_rx_pending\":" << uart.rx_pending() << "}\n";
+            }
+            std::cout << std::flush;
             continue;
         }
         if (line.starts_with("memory ")) {
@@ -276,7 +306,7 @@ int main(int argc, char** argv) {
                 continue;
             }
         } else if (line != "step") {
-            std::cout << "{\"error\":\"expected step, run N, reset, or quit\"}\n" << std::flush;
+            std::cout << "{\"error\":\"expected step, run N, reset, memory HEXADDR, rx HEX, or quit\"}\n" << std::flush;
             continue;
         }
         unsigned retired = 0;
@@ -284,6 +314,6 @@ int main(int argc, char** argv) {
             last = hart.step(bus);
             if (last->retired()) ++retired;
         }
-        emit(hart, last && !last->retired() ? "trap" : (running ? "limit" : "stepped"), retired, last, serial);
+        emit(hart, last && !last->retired() ? "trap" : (running ? "limit" : "stepped"), retired, last, serial, uart);
     }
 }

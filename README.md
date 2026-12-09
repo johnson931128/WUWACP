@@ -38,20 +38,20 @@ Click **Assemble**, then **Step**. The built-in example changes `a0` from `0` to
 
 *Workbench on Linux after one step. In this example, the first instruction sets `a0` to `0x2a` (42).*
 
-To send a character over MMIO, try the [UART transmit example](docs/WORKBENCH.md#try-uart-transmit).
+Try the [UART transmit example](docs/WORKBENCH.md#try-uart-transmit) or [poll for input and echo it back](docs/WORKBENCH.md#try-uart-receive).
 
 ## Current status
 
 | Component | Status |
 | --- | --- |
 | RV64 CPU | Single-hart interpreter with RV64IMAC, Zicsr, Zifencei, and baseline CSRs. |
-| Assembly workbench | Available. Runs local source in flat RAM through the existing interpreter, with step, run, reset, guest trap reporting, and a minimal UART TX pane. |
+| Assembly workbench | Available. Runs local source in flat RAM through the existing interpreter, with step, run, reset, guest trap reporting, and polled UART TX/RX. |
 | Full-system boot | Not implemented. The `wuwacp` executable does not load ELF guests or boot WUWAOS. The workbench's flat RAM is separate from the planned `virt` platform. |
 
 ## Architecture and next milestone
 
 ```text
-Available:  RV64 source → GNU RISC-V binutils → workbench (RAM + UART TX) ↔ RV64 hart
+Available:  RV64 source → GNU RISC-V binutils → workbench (RAM + UART) ↔ RV64 hart
                                                                    ↕
                                                     step / run / PC / registers
 

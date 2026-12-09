@@ -70,5 +70,17 @@ try:
     assert app.snapshot["uart_hex"] == "41" and "breakpoint" in app.state.get()
     app.controls[2].invoke()
     assert app.serial.get("1.0", "end-1c") == ""
+    app.editor.delete("1.0", "end")
+    app.editor.insert("1.0", example.with_name("uart_echo.s").read_text())
+    app.build_button.invoke()
+    wait_for_build()
+    app.controls[1].invoke()  # Empty RX should poll and pause at the instruction limit.
+    assert app.snapshot["status"] == "limit" and app.snapshot["uart_rx_pending"] == 0
+    app.rx_text.set("BC")
+    app.rx_button.invoke()
+    assert app.rx_status.get() == "Queue: 2/16 B"
+    app.controls[1].invoke()
+    assert app.serial.get("1.0", "end-1c") == "BC"
+    assert app.rx_status.get() == "Queue: 0/16 B" and "breakpoint" in app.state.get()
 finally:
     app.close()

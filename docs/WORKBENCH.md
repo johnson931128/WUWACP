@@ -11,8 +11,8 @@ interpreter. It does not replace the QEMU virt / WUWAOS boot roadmap.
 
 Guest memory is little-endian RAM at 0x80000000, 1 MiB. The flat program
 starts at the base, and the top 64 KiB is reserved for stack space. The workbench
-initializes sp to the top of RAM. This mode includes only UART transmit MMIO. No firmware, syscalls, or ELF
-boot are provided here. Existing Hart semantics and the base executable remain unchanged.
+initializes sp to the top of RAM. This mode includes polled UART transmit and
+receive MMIO. No firmware, syscalls, or ELF boot are provided here. Existing Hart semantics and the base executable remain unchanged.
 
 ## Run on Windows or Linux
 
@@ -48,34 +48,48 @@ which setup is missing rather than running stale source.
 
 Use only trusted local assembly. GNU assembly directives can access files under
 your account, and the workbench does not sandbox the host-side toolchain.
-Guest code runs inside flat emulated RAM. It can transmit through the teaching
+Guest code runs inside flat emulated RAM. It can transmit and receive through the teaching
 UART, but cannot use Linux syscalls or boot WUWAOS. The existing `wuwacp` executable is
 unchanged and still does not load ELF guests.
 
 The lower-level `wuwacp_workbench IMAGE.bin` sends one JSON snapshot on startup,
 then on each `step`, `run N`, or `reset` command. `memory HEXADDR` reads
-16 bytes; `quit` exits.
+16 bytes; `rx HEX` queues input bytes; `quit` exits.
 
 ## Try UART transmit
 
 Copy [the UART example](../workbench/examples/uart_hello.s) into the editor,
 then click **Assemble** and **Run**. The guest polls the line status register,
 transmits `A`, then stops at its intentional `ebreak`. The **UART TX** pane
-should show `A`. **Reset** clears the output.
+should show `A`.
+
+## Try UART receive
+
+Copy [the two-byte echo example](../workbench/examples/uart_echo.s) into the
+editor and click **Assemble**. Type `BC` in **UART RX**, click **Send**,
+then click **Run**. The guest reads the bytes in order, echoes `BC` in
+**UART TX**, then stops at its intentional `ebreak`. With an empty queue it
+polls until workbench **Run** reaches its instruction limit.
+
+The RX field sends UTF-8 bytes without adding a newline. The teaching queue
+holds 16 bytes; a send that would overflow is rejected without dropping or
+partially accepting input. **Reset** clears queued RX and recorded TX.
 
 | Guest byte access | Behavior |
 | --- | --- |
-| Read `0x10000005` | Line status returns `0x60`: the transmitter is ready and empty. |
+| Read `0x10000005` | Read-only queue status: `0x60` when RX is empty or `0x61` when data is ready. |
+| Read `0x10000000` | Take the oldest RX byte. An empty read returns zero in this teaching model; poll first. |
 | Write `0x10000000` | The transmit register sends one byte to the workbench output log. |
 
 The workbench bus uses the [QEMU virt UART0 address](https://github.com/qemu/qemu/blob/master/hw/riscv/virt.c).
 The CPU only requests a memory access; address routing and UART behavior
 are independent of the Hart. TX drains immediately in this teaching model.
-Receive, interrupts, FIFO and baud timing are not modeled. Unsupported UART
+UART interrupts, configurable FIFO modes, and baud timing are not modeled. Unsupported UART
 register accesses, instruction fetches, and non-byte transfers fault.
 
 Snapshots expose the newest 4 KiB of transmitted bytes as `uart_hex` and a
-`uart_truncated` flag, leaving the JSON command stream intact.
+`uart_truncated` flag, plus `uart_rx_pending`. Use `rx 4243` to enqueue
+the two bytes directly through the command stream.
 
 ## Regression checks
 
@@ -88,6 +102,6 @@ tool prefix used by the integration tests.
 
 Verified on Linux with GCC 14.2, GNU RISC-V binutils 2.44 and Tk under
 Xvfb: all seven CTest suites passed, including the desktop workflow from
-assembly through step, run, RAM inspection, UART transmission, reset, and
+assembly through step, run, RAM inspection, UART transmit/receive, reset, and
 invalid-source handling.
 Native Windows execution has not been verified.

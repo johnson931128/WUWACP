@@ -82,6 +82,8 @@ class Workbench:
         self.address = tk.StringVar(value="0x80000000")
         self.memory = tk.StringVar(value="—")
         self.serial_title = tk.StringVar(value="UART TX")
+        self.rx_text = tk.StringVar()
+        self.rx_status = tk.StringVar(value="Queue: 0/16 B")
         self.setup()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
@@ -165,6 +167,16 @@ class Workbench:
         self.serial = tk.Text(right, height=3, state="disabled", wrap="char", font="TkFixedFont",
                               background="#172433", foreground="#e5ecf4", padx=6, pady=4)
         self.serial.pack(fill="x")
+        rx_row = ttk.Frame(right)
+        rx_row.pack(fill="x", pady=(4, 0))
+        ttk.Label(rx_row, text="UART RX").pack(side="left")
+        self.rx_entry = ttk.Entry(rx_row, textvariable=self.rx_text, width=12)
+        self.rx_entry.pack(side="left", fill="x", expand=True, padx=5)
+        self.rx_entry.bind("<Return>", lambda _event: self.send_rx())
+        self.rx_button = ttk.Button(rx_row, text="Send", command=self.send_rx)
+        self.rx_button.pack(side="left")
+        ttk.Label(right, textvariable=self.rx_status).pack(anchor="w")
+        self.controls.extend((self.rx_entry, self.rx_button))
         ttk.Label(frame, textvariable=self.state).pack(anchor="w", pady=(9, 0))
         self.toggle_controls()
 
@@ -222,6 +234,7 @@ class Workbench:
         self.last.set("Last instruction: —")
         self.memory.set("—")
         self.show_serial()
+        self.rx_status.set("Queue: 0/16 B")
         self.editor.tag_remove("next", "1.0", "end")
         for i, name in enumerate(ABI):
             self.regs.item(str(i), values=(f"x{i}  {name}", "—"), tags=())
@@ -282,6 +295,26 @@ class Workbench:
         self.diagnostics(str(error))
         self.toggle_controls()
 
+    def send_rx(self):
+        if self.runner is None or self.loaded_source != self.source():
+            return
+        data = self.rx_text.get().encode("utf-8")
+        if not data:
+            return
+        if len(data) > 16:
+            self.diagnostics("UART RX accepts at most 16 UTF-8 bytes per send.")
+            return
+        try:
+            result = self.runner.command("rx " + data.hex())
+            if "error" in result:
+                self.diagnostics(result["error"])
+                return
+            self.diagnostics("")
+            self.rx_text.set("")
+            self.rx_status.set(f"Queue: {result['uart_rx_pending']}/16 B")
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+            self.runner_failed(error)
+
     def inspect_memory(self):
         if self.runner is None or self.loaded_source != self.source():
             return
@@ -298,6 +331,7 @@ class Workbench:
         previous = self.snapshot["registers"] if self.snapshot else result["registers"]
         self.snapshot = result
         self.show_serial(result["uart_hex"], result["uart_truncated"])
+        self.rx_status.set(f"Queue: {result['uart_rx_pending']}/16 B")
         self.pc.set(f"PC  •  {result['pc']}")
         last = result["last"]
         if last is None:

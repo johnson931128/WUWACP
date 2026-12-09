@@ -59,3 +59,31 @@ for op, cause in (
 # Repeated TX output is bounded and remains separate from JSON framing.
 _, burst = run([uart[0], uart[2], uart[3], 0xFFDFF06F], "run 10000\nquit\n")
 assert burst["uart_truncated"] and burst["uart_hex"] == "41" * 4096
+
+# UART RX: two status reads leave B/C queued; each data read consumes one.
+lsr = 0x0052C303  # lbu t1,5(t0)
+data = 0x0002C303  # lbu t1,0(t0)
+reader = [uart[0], lsr, lsr, data, lsr, data, lsr, data, uart[-1]]
+rx_test = run(reader, "rx 4243\nrun 2\n" + "step\n" * 6 + "rx 44\nreset\nquit\n")
+start, injected, first, second, b, remaining, c, empty, nothing, queued, restarted = rx_test
+assert start["uart_rx_pending"] == 0
+assert injected == {"uart_rx_pending": 2}, injected
+assert [(s["registers"][6], s["uart_rx_pending"]) for s in
+        (first, second, b, remaining, c, empty, nothing)] == [
+    ("0x61", 2), ("0x61", 2), ("0x42", 1), ("0x61", 1),
+    ("0x43", 0), ("0x60", 0), ("0x0", 0),
+]
+assert queued == {"uart_rx_pending": 1} and restarted["uart_rx_pending"] == 0
+
+# Reject malformed or overflowing injections atomically; make the ring wrap.
+_, malformed, full, overflow, room, wrapped, last_old, d, e = run(
+    [uart[0]] + [data] * 18,
+    "rx 424z\nrx " + "42" * 15 + "43\nrx 44\nrun 3\n"
+    "rx 4445\nrun 14\nstep\nstep\nquit\n",
+)
+assert "error" in malformed and "error" in overflow
+assert full == wrapped == {"uart_rx_pending": 16}
+assert room["uart_rx_pending"] == 14
+assert [(s["registers"][6], s["uart_rx_pending"]) for s in (last_old, d, e)] == [
+    ("0x43", 2), ("0x44", 1), ("0x45", 0),
+]
