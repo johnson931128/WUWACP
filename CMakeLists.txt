@@ -83,3 +83,14 @@ add_test(
     NAME csr
     COMMAND csr_test
 )
+
+# Local teaching workbench, separate from the full-system emulator entry point.
+add_executable(wuwacp_workbench src/workbench/main.cpp)
+target_link_libraries(wuwacp_workbench PRIVATE wuwacp_core)
+
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME workbench_runner
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/workbench_runner_test.py"
+                "$<TARGET_FILE:wuwacp_workbench>")
+endif()
