@@ -1,5 +1,6 @@
 #include "wuwacp/cpu/hart.hpp"
 #include "wuwacp/devices/uart.hpp"
+#include "wuwacp/memory/physical_bus.hpp"
 
 #include <charconv>
 #include <cstdint>
@@ -43,39 +44,39 @@ public:
     MemoryError write_u64(std::uint64_t a, std::uint64_t v) override { return write(a, v); }
 
 private:
-    static MemoryError check(std::uint64_t addr, std::size_t width) {
-        if (addr % width != 0) {
+    static MemoryError check(std::uint64_t offset, std::size_t width) {
+        if (offset % width != 0) {
             return MemoryError::Misaligned;
         }
-        if (addr < origin || addr - origin > ram_size - width) {
+        if (offset > ram_size - width) {
             return MemoryError::AccessFault;
         }
         return MemoryError::None;
     }
 
     template<class T>
-    MemoryResult<T> read(std::uint64_t addr) const {
-        const auto error = check(addr, sizeof(T));
+    MemoryResult<T> read(std::uint64_t offset) const {
+        const auto error = check(offset, sizeof(T));
         if (error != MemoryError::None) {
             return MemoryResult<T>::failure(error);
         }
-        const auto offset = static_cast<std::size_t>(addr - origin);
+        const auto index = static_cast<std::size_t>(offset);
         std::uint64_t value = 0;
         for (std::size_t i = 0; i < sizeof(T); ++i) {
-            value |= static_cast<std::uint64_t>(bytes_[offset + i]) << (8 * i);
+            value |= static_cast<std::uint64_t>(bytes_[index + i]) << (8 * i);
         }
         return MemoryResult<T>::success(static_cast<T>(value));
     }
 
     template<class T>
-    MemoryError write(std::uint64_t addr, T value) {
-        const auto error = check(addr, sizeof(T));
+    MemoryError write(std::uint64_t offset, T value) {
+        const auto error = check(offset, sizeof(T));
         if (error != MemoryError::None) {
             return error;
         }
-        const auto offset = static_cast<std::size_t>(addr - origin);
+        const auto index = static_cast<std::size_t>(offset);
         for (std::size_t i = 0; i < sizeof(T); ++i) {
-            bytes_[offset + i] = static_cast<std::uint8_t>(value >> (8 * i));
+            bytes_[index + i] = static_cast<std::uint8_t>(value >> (8 * i));
         }
         return MemoryError::None;
     }
@@ -83,57 +84,45 @@ private:
     std::vector<std::uint8_t> bytes_;
 };
 
-class WorkbenchBus final : public wuwacp::MemoryInterface {
+// Adapts the byte-only UART to an offset-addressed bus endpoint.
+class UartEndpoint final : public wuwacp::MemoryInterface {
 public:
-    WorkbenchBus(Ram& ram, wuwacp::Uart& uart) : ram_(ram), uart_(uart) {}
+    explicit UartEndpoint(wuwacp::Uart& uart) : uart_(uart) {}
 
-    MemoryResult<std::uint8_t> read_u8(std::uint64_t addr, AccessType type) override {
-        if (!in_uart(addr)) return ram_.read_u8(addr, type);
+    MemoryResult<std::uint8_t> read_u8(std::uint64_t offset, AccessType type) override {
         if (type == AccessType::Load) {
-            const auto value = uart_.read(addr - uart_base);
+            const auto value = uart_.read(offset);
             if (value) return MemoryResult<std::uint8_t>::success(*value);
         }
         return MemoryResult<std::uint8_t>::failure(MemoryError::AccessFault);
     }
 
-    MemoryError write_u8(std::uint64_t addr, std::uint8_t value) override {
-        if (!in_uart(addr)) return ram_.write_u8(addr, value);
-        return uart_.write(addr - uart_base, value) ? MemoryError::None : MemoryError::AccessFault;
+    MemoryError write_u8(std::uint64_t offset, std::uint8_t value) override {
+        return uart_.write(offset, value) ? MemoryError::None : MemoryError::AccessFault;
     }
 
-    MemoryResult<std::uint16_t> read_u16(std::uint64_t addr, AccessType type) override {
-        if (in_uart(addr)) return MemoryResult<std::uint16_t>::failure(MemoryError::AccessFault);
-        return ram_.read_u16(addr, type);
+    MemoryResult<std::uint16_t> read_u16(std::uint64_t, AccessType) override {
+        return MemoryResult<std::uint16_t>::failure(MemoryError::AccessFault);
     }
-    MemoryError write_u16(std::uint64_t addr, std::uint16_t value) override {
-        if (in_uart(addr)) return MemoryError::AccessFault;
-        return ram_.write_u16(addr, value);
+    MemoryError write_u16(std::uint64_t, std::uint16_t) override {
+        return MemoryError::AccessFault;
     }
 
-    MemoryResult<std::uint32_t> read_u32(std::uint64_t addr, AccessType type) override {
-        if (in_uart(addr)) return MemoryResult<std::uint32_t>::failure(MemoryError::AccessFault);
-        return ram_.read_u32(addr, type);
+    MemoryResult<std::uint32_t> read_u32(std::uint64_t, AccessType) override {
+        return MemoryResult<std::uint32_t>::failure(MemoryError::AccessFault);
     }
-    MemoryError write_u32(std::uint64_t addr, std::uint32_t value) override {
-        if (in_uart(addr)) return MemoryError::AccessFault;
-        return ram_.write_u32(addr, value);
+    MemoryError write_u32(std::uint64_t, std::uint32_t) override {
+        return MemoryError::AccessFault;
     }
 
-    MemoryResult<std::uint64_t> read_u64(std::uint64_t addr, AccessType type) override {
-        if (in_uart(addr)) return MemoryResult<std::uint64_t>::failure(MemoryError::AccessFault);
-        return ram_.read_u64(addr, type);
+    MemoryResult<std::uint64_t> read_u64(std::uint64_t, AccessType) override {
+        return MemoryResult<std::uint64_t>::failure(MemoryError::AccessFault);
     }
-    MemoryError write_u64(std::uint64_t addr, std::uint64_t value) override {
-        if (in_uart(addr)) return MemoryError::AccessFault;
-        return ram_.write_u64(addr, value);
+    MemoryError write_u64(std::uint64_t, std::uint64_t) override {
+        return MemoryError::AccessFault;
     }
 
 private:
-    static bool in_uart(std::uint64_t addr) noexcept {
-        return addr >= uart_base && addr - uart_base < uart_extent;
-    }
-
-    Ram& ram_;
     wuwacp::Uart& uart_;
 };
 
@@ -241,7 +230,12 @@ int main(int argc, char** argv) {
     Ram ram(std::vector<std::uint8_t>{});
     SerialLog serial;
     wuwacp::Uart uart([&serial](std::uint8_t byte) { serial.push(byte); });
-    WorkbenchBus bus(ram, uart);
+    UartEndpoint uart_endpoint(uart);
+    wuwacp::PhysicalBus bus;
+    if (!bus.map(origin, ram_size, ram) || !bus.map(uart_base, uart_extent, uart_endpoint)) {
+        std::cerr << "Could not configure workbench memory map.\n";
+        return 2;
+    }
     wuwacp::Hart hart;
     std::optional<wuwacp::StepResult> last;
     const auto reset = [&] {
@@ -291,7 +285,7 @@ int main(int argc, char** argv) {
             std::cout << ",\"bytes\":[";
             for (std::size_t i = 0; i < view_width; ++i) {
                 if (i != 0) std::cout << ',';
-                hex_json(ram.read_u8(addr + i, AccessType::Load).value);
+                hex_json(ram.read_u8(addr - origin + i, AccessType::Load).value);
             }
             std::cout << "]}\n" << std::flush;
             continue;

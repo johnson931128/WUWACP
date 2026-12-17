@@ -1,6 +1,6 @@
 # WUWACP — Architecture Contract
 
-> **Status: proposed design, not implemented.** This document defines intended module boundaries and the first WUWAOS compatibility target. Specifications and actual tests take precedence over assumptions.
+> **Status: full-system target.** The workbench already uses the implemented physical bus described below; the remaining WUWAOS platform is a design target unless marked otherwise.
 
 ## 1. Scope and guest platform
 
@@ -20,7 +20,7 @@ The actual WUWAOS build flags and boot commands must be checked when implementat
 | Decoder / Execute | RV64 instruction decoding and architectural changes | Read host resources directly |
 | CSR / Trap | CSR access checks, exception and interrupt state transitions | Auto-save all GPRs as if hardware did it |
 | MMU | Sv39 walk, page checks, access context, optional future TLB | Silently map failed translations to RAM |
-| Bus | Guest physical address routing, alignment/width policy | Pretend device MMIO is ordinary RAM |
+| Bus | Guest physical address routing, full-width region checks | Split a request or pretend MMIO is ordinary RAM |
 | RAM | Bounds-checked little-endian guest memory | Own virtual address translation |
 | Device | MMIO registers, device-specific event/state | Bypass guest-visible protocols |
 | Machine | Hart wiring, devices, reset, virtual clock, scheduling | Implement guest OS syscalls |
@@ -42,6 +42,15 @@ Hart.step()
 ```
 
 Requirements: x0 is hard-wired to zero; RV64 word operations sign-extend as specified; misalignment and access fault behavior must be explicit; instruction fetch must honor instruction boundaries/permissions; illegal instruction remains a Guest Trap. An initial MMU may perform a page-table walk on every access; in that case, `sfence.vma` still exists but no TLB cache needs invalidation.
+
+### Implemented: physical bus in the workbench
+
+`PhysicalBus` implements the hart's memory interface. The workbench registers 1 MiB of RAM at
+`0x80000000` and the 256-byte UART window at `0x10000000`. The bus rejects empty, overlapping,
+and wrapping registrations. Each request must fit entirely inside one mapped region; otherwise it
+returns `AccessFault` before calling a device. A request keeps its original width and receives an
+endpoint-local offset. RAM checks alignment, and the UART adapter permits byte data transfers
+only. The debugger's RAM view reads the RAM endpoint directly so it never consumes UART input.
 
 ## 4. Privilege and Sv39
 

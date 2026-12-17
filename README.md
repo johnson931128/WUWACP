@@ -45,13 +45,13 @@ Try the [UART transmit example](docs/WORKBENCH.md#try-uart-transmit) or [poll fo
 | Component | Status |
 | --- | --- |
 | RV64 CPU | Single-hart interpreter with RV64IMAC, Zicsr, Zifencei, and baseline CSRs. |
-| Assembly workbench | Available. Runs local source in flat RAM through the existing interpreter, with step, run, reset, guest trap reporting, and polled UART TX/RX. |
-| Full-system boot | Not implemented. The `wuwacp` executable does not load ELF guests or boot WUWAOS. The workbench's flat RAM is separate from the planned `virt` platform. |
+| Assembly workbench | Available. Runs local source through the interpreter and a shared physical bus that routes to RAM or polled UART TX/RX, with step, run, reset, and guest trap reporting. |
+| Full-system boot | Not implemented. The `wuwacp` executable does not load ELF guests or boot WUWAOS. The workbench uses the physical bus with a small RAM/UART map, not the planned full `virt` platform. |
 
 ## Architecture and next milestone
 
 ```text
-Available:  RV64 source → GNU RISC-V binutils → workbench (RAM + UART) ↔ RV64 hart
+Available:  RV64 source → GNU RISC-V binutils → workbench (bus → RAM / UART) ↔ RV64 hart
                                                                    ↕
                                                     step / run / PC / registers
 
@@ -67,7 +67,7 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-- **Linux:** 7/7 suites passed, including the real GNU toolchain and desktop workflow under Xvfb. The optional workbench tests report skipped when their tools or display are unavailable.
+- **Linux physical bus update:** 7 suites passed with GCC 14.2 and GNU RISC-V binutils 2.44, including the bus, runner and toolchain suites. The GUI suite was skipped because no working display was available; the earlier UART workbench passed it under Xvfb.
 - **Windows:** the four core suites passed on MinGW-W64 GCC 14.2. The desktop workbench has not been verified on native Windows.
 - **QEMU:** a bare-metal UART reference ran on QEMU `virt`; WUWACP full-system boot and instruction-by-instruction differential checks remain unverified.
 

@@ -4,6 +4,8 @@
 
 > **Workbench update (2026-12-09):** Its flat RAM and minimal UART TX/RX polling paths have passed Linux runner and GUI tests. This is not full-system Phase 2 acceptance; ELF boot and QEMU differential verification remain pending.
 
+> **Physical bus update (2026-12-17):** The workbench now routes RAM and UART through a shared physical address table. Full-system Phase 2 still requires the machine CLI and the ELF UART boot test.
+
 ## Definition of done for every phase
 
 - The requested behavior exists in source and has a reproducible test.
@@ -104,4 +106,4 @@ TLB + ASID invalidation; GDB remote protocol; snapshot/replay; VirtIO GPU/tablet
 
 ## Next concrete work package
 
-**Phase 2 next (Physical Bus / RAM / UART / ELF)** — implement bounds-checked Guest RAM, Physical Bus routing, 16550 UART, ELF64 `PT_LOAD` loader, and run a bare-metal RV64 `Hello World` guest binary. In parallel or as soon as a RISC-V toolchain + QEMU environment is available, record the Phase 0 QEMU `virt` baseline and run external `riscv-tests` against the Phase 1 interpreter.
+**Phase 2 next (machine / ELF)** — wire the physical bus and RAM/UART endpoints into a minimal machine CLI, implement ELF64 `PT_LOAD` loading, and run a bare-metal RV64 `Hello World` guest binary. In parallel or as soon as a RISC-V toolchain + QEMU environment is available, record the Phase 0 QEMU `virt` baseline and run external `riscv-tests` against the Phase 1 interpreter.

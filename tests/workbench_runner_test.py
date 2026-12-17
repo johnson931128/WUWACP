@@ -75,6 +75,22 @@ assert [(s["registers"][6], s["uart_rx_pending"]) for s in
 ]
 assert queued == {"uart_rx_pending": 1} and restarted["uart_rx_pending"] == 0
 
+# lhu t1,0(t0) must fault without consuming the queued UART byte.
+_, _, wrong_width = run([uart[0], 0x0002D303], "rx 42\nrun 2\nquit\n")
+assert wrong_width["last"]["trap"]["name"] == "load-access-fault"
+assert wrong_width["uart_rx_pending"] == 1
+# RAM stores and loads still round-trip without touching UART.
+# auipc t0,0; addi t1,zero,65; sb t1,32(t0); lbu a0,32(t0); ebreak
+_, ram_roundtrip = run(
+    [0x00000297, 0x04100313, 0x02628023, 0x0202C503, 0x00100073], "run 10\nquit\n",
+)
+assert ram_roundtrip["last"]["trap"]["name"] == "breakpoint"
+assert ram_roundtrip["registers"][10] == "0x41" and ram_roundtrip["uart_hex"] == ""
+
+# auipc t0,0; lhu a0,1(t0): an in-RAM misaligned access remains distinct.
+_, misaligned = run([0x00000297, 0x0012D503], "run 2\nquit\n")
+assert misaligned["last"]["trap"]["name"] == "load-address-misaligned"
+
 # Reject malformed or overflowing injections atomically; make the ring wrap.
 _, malformed, full, overflow, room, wrapped, last_old, d, e = run(
     [uart[0]] + [data] * 18,
