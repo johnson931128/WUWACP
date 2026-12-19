@@ -1,7 +1,7 @@
-#include "wuwacp/cpu/hart.hpp"
-#include "wuwacp/devices/uart.hpp"
-#include "wuwacp/memory/physical_bus.hpp"
+#include "wuwacp/machine.hpp"
 
+#include <array>
+#include <utility>
 #include <charconv>
 #include <cstdint>
 #include <deque>
@@ -14,117 +14,9 @@
 
 namespace {
 
-using wuwacp::AccessType;
-using wuwacp::MemoryError;
-using wuwacp::MemoryResult;
-
-constexpr std::uint64_t origin = 0x80000000;
-constexpr std::size_t ram_size = 1024 * 1024;
-constexpr std::size_t image_limit = ram_size - 64 * 1024;
+constexpr std::size_t image_limit = wuwacp::Machine::ram_size - 64 * 1024;
 constexpr unsigned run_limit = 100000;
-// QEMU virt's UART0 MMIO window.
-constexpr std::uint64_t uart_base = 0x10000000;
-constexpr std::uint64_t uart_extent = 0x100;
 constexpr std::size_t log_capacity = 4096;
-
-class Ram final : public wuwacp::MemoryInterface {
-public:
-    explicit Ram(const std::vector<std::uint8_t>& image) : bytes_(image) {
-        bytes_.resize(ram_size);
-    }
-
-    MemoryResult<std::uint8_t> read_u8(std::uint64_t a, AccessType) override { return read<std::uint8_t>(a); }
-    MemoryResult<std::uint16_t> read_u16(std::uint64_t a, AccessType) override { return read<std::uint16_t>(a); }
-    MemoryResult<std::uint32_t> read_u32(std::uint64_t a, AccessType) override { return read<std::uint32_t>(a); }
-    MemoryResult<std::uint64_t> read_u64(std::uint64_t a, AccessType) override { return read<std::uint64_t>(a); }
-
-    MemoryError write_u8(std::uint64_t a, std::uint8_t v) override { return write(a, v); }
-    MemoryError write_u16(std::uint64_t a, std::uint16_t v) override { return write(a, v); }
-    MemoryError write_u32(std::uint64_t a, std::uint32_t v) override { return write(a, v); }
-    MemoryError write_u64(std::uint64_t a, std::uint64_t v) override { return write(a, v); }
-
-private:
-    static MemoryError check(std::uint64_t offset, std::size_t width) {
-        if (offset % width != 0) {
-            return MemoryError::Misaligned;
-        }
-        if (offset > ram_size - width) {
-            return MemoryError::AccessFault;
-        }
-        return MemoryError::None;
-    }
-
-    template<class T>
-    MemoryResult<T> read(std::uint64_t offset) const {
-        const auto error = check(offset, sizeof(T));
-        if (error != MemoryError::None) {
-            return MemoryResult<T>::failure(error);
-        }
-        const auto index = static_cast<std::size_t>(offset);
-        std::uint64_t value = 0;
-        for (std::size_t i = 0; i < sizeof(T); ++i) {
-            value |= static_cast<std::uint64_t>(bytes_[index + i]) << (8 * i);
-        }
-        return MemoryResult<T>::success(static_cast<T>(value));
-    }
-
-    template<class T>
-    MemoryError write(std::uint64_t offset, T value) {
-        const auto error = check(offset, sizeof(T));
-        if (error != MemoryError::None) {
-            return error;
-        }
-        const auto index = static_cast<std::size_t>(offset);
-        for (std::size_t i = 0; i < sizeof(T); ++i) {
-            bytes_[index + i] = static_cast<std::uint8_t>(value >> (8 * i));
-        }
-        return MemoryError::None;
-    }
-
-    std::vector<std::uint8_t> bytes_;
-};
-
-// Adapts the byte-only UART to an offset-addressed bus endpoint.
-class UartEndpoint final : public wuwacp::MemoryInterface {
-public:
-    explicit UartEndpoint(wuwacp::Uart& uart) : uart_(uart) {}
-
-    MemoryResult<std::uint8_t> read_u8(std::uint64_t offset, AccessType type) override {
-        if (type == AccessType::Load) {
-            const auto value = uart_.read(offset);
-            if (value) return MemoryResult<std::uint8_t>::success(*value);
-        }
-        return MemoryResult<std::uint8_t>::failure(MemoryError::AccessFault);
-    }
-
-    MemoryError write_u8(std::uint64_t offset, std::uint8_t value) override {
-        return uart_.write(offset, value) ? MemoryError::None : MemoryError::AccessFault;
-    }
-
-    MemoryResult<std::uint16_t> read_u16(std::uint64_t, AccessType) override {
-        return MemoryResult<std::uint16_t>::failure(MemoryError::AccessFault);
-    }
-    MemoryError write_u16(std::uint64_t, std::uint16_t) override {
-        return MemoryError::AccessFault;
-    }
-
-    MemoryResult<std::uint32_t> read_u32(std::uint64_t, AccessType) override {
-        return MemoryResult<std::uint32_t>::failure(MemoryError::AccessFault);
-    }
-    MemoryError write_u32(std::uint64_t, std::uint32_t) override {
-        return MemoryError::AccessFault;
-    }
-
-    MemoryResult<std::uint64_t> read_u64(std::uint64_t, AccessType) override {
-        return MemoryResult<std::uint64_t>::failure(MemoryError::AccessFault);
-    }
-    MemoryError write_u64(std::uint64_t, std::uint64_t) override {
-        return MemoryError::AccessFault;
-    }
-
-private:
-    wuwacp::Uart& uart_;
-};
 
 class SerialLog {
 public:
@@ -154,9 +46,10 @@ void hex_json(std::uint64_t value) {
     std::cout << "\"0x" << std::hex << value << std::dec << '"';
 }
 
-void emit(const wuwacp::Hart& hart, std::string_view status, unsigned retired,
-          const std::optional<wuwacp::StepResult>& last, const SerialLog& serial,
-          const wuwacp::Uart& uart) {
+void emit(const wuwacp::Machine& machine, std::string_view status, unsigned retired,
+          const SerialLog& serial) {
+    const auto& hart = machine.hart();
+    const auto& last = machine.last_step();
     std::cout << "{\"status\":\"" << status << "\",\"retired\":" << retired << ",\"pc\":";
     hex_json(hart.pc());
     std::cout << ",\"registers\":[";
@@ -185,7 +78,7 @@ void emit(const wuwacp::Hart& hart, std::string_view status, unsigned retired,
         std::cout << "null";
     }
     serial.write_json(std::cout);
-    std::cout << ",\"uart_rx_pending\":" << uart.rx_pending() << "}\n" << std::flush;
+    std::cout << ",\"uart_rx_pending\":" << machine.rx_pending() << "}\n" << std::flush;
 }
 
 std::optional<std::vector<std::uint8_t>> decode_rx(std::string_view hex) {
@@ -221,49 +114,32 @@ int main(int argc, char** argv) {
         std::cerr << "Usage: wuwacp_workbench IMAGE.bin\n";
         return 2;
     }
-    const auto image = read_image(argv[1]);
+    auto image = read_image(argv[1]);
     if (!image) {
         std::cerr << "Cannot read a flat image of 2 to " << image_limit << " bytes.\n";
         return 2;
     }
 
-    Ram ram(std::vector<std::uint8_t>{});
     SerialLog serial;
-    wuwacp::Uart uart([&serial](std::uint8_t byte) { serial.push(byte); });
-    UartEndpoint uart_endpoint(uart);
-    wuwacp::PhysicalBus bus;
-    if (!bus.map(origin, ram_size, ram) || !bus.map(uart_base, uart_extent, uart_endpoint)) {
-        std::cerr << "Could not configure workbench memory map.\n";
-        return 2;
-    }
-    wuwacp::Hart hart;
-    std::optional<wuwacp::StepResult> last;
-    const auto reset = [&] {
-        ram = Ram(*image);
-        hart.reset(origin);
-        hart.write_register(2, origin + ram_size);
-        last.reset();
-        serial = SerialLog{};
-        uart.reset();
-    };
-    reset();
-    emit(hart, "ready", 0, last, serial, uart);
+    wuwacp::Machine machine(std::move(*image), [&serial](std::uint8_t byte) { serial.push(byte); });
+    emit(machine, "ready", 0, serial);
     for (std::string line; std::getline(std::cin, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line == "quit") break;
         if (line == "reset") {
-            reset();
-            emit(hart, "ready", 0, last, serial, uart);
+            machine.reset();
+            serial = SerialLog{};
+            emit(machine, "ready", 0, serial);
             continue;
         }
         if (line.starts_with("rx ")) {
             const auto bytes = decode_rx(std::string_view(line).substr(3));
             if (!bytes) {
                 std::cout << "{\"error\":\"rx expects 1 to 16 bytes as hex pairs\"}\n";
-            } else if (!uart.enqueue_rx(*bytes)) {
+            } else if (!machine.enqueue_rx(*bytes)) {
                 std::cout << "{\"error\":\"UART RX queue full; let the guest read first\"}\n";
             } else {
-                std::cout << "{\"uart_rx_pending\":" << uart.rx_pending() << "}\n";
+                std::cout << "{\"uart_rx_pending\":" << machine.rx_pending() << "}\n";
             }
             std::cout << std::flush;
             continue;
@@ -274,18 +150,18 @@ int main(int argc, char** argv) {
             if (address.starts_with("0x") || address.starts_with("0X")) address.remove_prefix(2);
             std::uint64_t addr = 0;
             const auto parsed = std::from_chars(address.data(), address.data() + address.size(), addr, 16);
-            constexpr std::size_t view_width = 16;
+            std::array<std::uint8_t, 16> view{};
             if (parsed.ec != std::errc{} || parsed.ptr != address.data() + address.size()
-                || addr < origin || addr - origin > ram_size - view_width) {
+                || !machine.read_ram(addr, view)) {
                 std::cout << "{\"error\":\"expected a RAM address with room for 16 bytes\"}\n" << std::flush;
                 continue;
             }
             std::cout << "{\"address\":";
             hex_json(addr);
             std::cout << ",\"bytes\":[";
-            for (std::size_t i = 0; i < view_width; ++i) {
+            for (std::size_t i = 0; i < view.size(); ++i) {
                 if (i != 0) std::cout << ',';
-                hex_json(ram.read_u8(addr - origin + i, AccessType::Load).value);
+                hex_json(view[i]);
             }
             std::cout << "]}\n" << std::flush;
             continue;
@@ -303,11 +179,8 @@ int main(int argc, char** argv) {
             std::cout << "{\"error\":\"expected step, run N, reset, memory HEXADDR, rx HEX, or quit\"}\n" << std::flush;
             continue;
         }
-        unsigned retired = 0;
-        while (retired < count && (!last || last->retired())) {
-            last = hart.step(bus);
-            if (last->retired()) ++retired;
-        }
-        emit(hart, last && !last->retired() ? "trap" : (running ? "limit" : "stepped"), retired, last, serial, uart);
+        const auto retired = machine.run(count);
+        const auto& last = machine.last_step();
+        emit(machine, last && !last->retired() ? "trap" : (running ? "limit" : "stepped"), retired, serial);
     }
 }

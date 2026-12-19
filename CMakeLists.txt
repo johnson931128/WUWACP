@@ -14,6 +14,7 @@ add_library(wuwacp_core
     src/cpu/executor.cpp
     src/cpu/hart.cpp
     src/devices/uart.cpp
+    src/machine.cpp
     src/memory/physical_bus.cpp
 )
 
@@ -89,6 +90,10 @@ add_test(
 add_executable(physical_bus_test tests/physical_bus_test.cpp)
 target_link_libraries(physical_bus_test PRIVATE wuwacp_core)
 add_test(NAME physical_bus COMMAND physical_bus_test)
+
+add_executable(machine_test tests/machine_test.cpp)
+target_link_libraries(machine_test PRIVATE wuwacp_core)
+add_test(NAME machine COMMAND machine_test)
 
 # Local teaching workbench, separate from the full-system emulator entry point.
 add_executable(wuwacp_workbench src/workbench/main.cpp)

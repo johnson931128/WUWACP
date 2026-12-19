@@ -43,9 +43,20 @@ Hart.step()
 
 Requirements: x0 is hard-wired to zero; RV64 word operations sign-extend as specified; misalignment and access fault behavior must be explicit; instruction fetch must honor instruction boundaries/permissions; illegal instruction remains a Guest Trap. An initial MMU may perform a page-table walk on every access; in that case, `sfence.vma` still exists but no TLB cache needs invalidation.
 
-### Implemented: physical bus in the workbench
+### Implemented: single-hart Machine and physical bus
 
-`PhysicalBus` implements the hart's memory interface. The workbench registers 1 MiB of RAM at
+`Machine` owns the hart, physical bus, RAM and polled UART. Construction takes a flat
+image of up to 1 MiB and an optional host TX callback. Reset restores the original
+image at RAM base, zeroes the remaining RAM, resets the hart and UART RX queue,
+sets PC to RAM base and SP to the exclusive RAM end, and clears the last step.
+The workbench retains its own image limit (64 KiB reserved for stack), serial
+log and command protocol. It clears the log separately on reset.
+
+`step()` executes at most one instruction. `run(n)` returns the number retired
+in that call. A trap preserves the faulting PC and stops subsequent execution
+until reset. Privileged trap entry and virtual time are still planned.
+
+`PhysicalBus` implements the hart's memory interface. Machine registers 1 MiB of RAM at
 `0x80000000` and the 256-byte UART window at `0x10000000`. The bus rejects empty, overlapping,
 and wrapping registrations. Each request must fit entirely inside one mapped region; otherwise it
 returns `AccessFault` before calling a device. A request keeps its original width and receives an

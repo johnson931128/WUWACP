@@ -6,6 +6,8 @@
 
 > **Physical bus update (2026-12-17):** The workbench now routes RAM and UART through a shared physical address table. Full-system Phase 2 still requires the machine CLI and the ELF UART boot test.
 
+> **Machine update:** The core now owns single-hart flat-image execution, RAM, UART and reset through `Machine`. The workbench uses this API. Windows MinGW-W64 GCC 14.2 and WSL Ubuntu GCC 13.3 each built with CMake/Ninja and ran `ctest --test-dir <build> --output-on-failure --timeout 45`. Seven suites passed, including Machine and runner. Toolchain and GUI were skipped for missing GNU RISC-V binutils. ELF boot remains NOT_RUN.
+
 ## Definition of done for every phase
 
 - The requested behavior exists in source and has a reproducible test.
@@ -106,4 +108,4 @@ TLB + ASID invalidation; GDB remote protocol; snapshot/replay; VirtIO GPU/tablet
 
 ## Next concrete work package
 
-**Phase 2 next (machine / ELF)** — wire the physical bus and RAM/UART endpoints into a minimal machine CLI, implement ELF64 `PT_LOAD` loading, and run a bare-metal RV64 `Hello World` guest binary. In parallel or as soon as a RISC-V toolchain + QEMU environment is available, record the Phase 0 QEMU `virt` baseline and run external `riscv-tests` against the Phase 1 interpreter.
+**Phase 2 next (ELF / CLI)** — implement ELF64 `PT_LOAD` loading and entry-point selection, use `Machine` in a minimal CLI, and run a bare-metal RV64 `Hello World` guest binary. In parallel or as soon as a RISC-V toolchain + QEMU environment is available, record the Phase 0 QEMU `virt` baseline and run external `riscv-tests` against the Phase 1 interpreter.
