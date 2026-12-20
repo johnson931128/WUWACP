@@ -2,7 +2,7 @@
 #include "wuwacp/direct_boot.hpp"
 #include <iostream>
 using namespace wuwacp;
-int main() {
+int exercise(std::uint64_t &) {
     Hart h;
     h.reset(0x1000);
     auto &c = h.csrs();
@@ -27,5 +27,5 @@ int main() {
     direct_sbi(h, deadline);
     if (deadline != 123 || h.read_register(10) != 0 || h.pc() != 0x1004)
         return 6;
-    std::cout << "Privilege and SBI PASS";
+    return 0;
 }

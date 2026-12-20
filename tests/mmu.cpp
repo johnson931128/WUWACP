@@ -3,7 +3,7 @@
 #include "wuwacp/cpu/hart.hpp"
 #include <iostream>
 using namespace wuwacp;
-int main() {
+int exercise(std::uint64_t &retired) {
     Ram ram(32768);
     Hart h;
     h.reset(0);
@@ -49,7 +49,10 @@ int main() {
         return 11;
     ram.write_u64(8192, 3072 + 27);
     ram.write_u16(12288, 1);
-    if (!h.return_from_trap(false) || !h.step(mmu).retired() || h.pc() != 2)
+    if (!h.return_from_trap(false))
         return 12;
-    std::cout << "Sv39 and fault return PASS";
+    retired = h.step(mmu).retired();
+    if (!retired || h.pc() != 2)
+        return 12;
+    return 0;
 }

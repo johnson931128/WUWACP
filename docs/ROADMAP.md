@@ -11,7 +11,7 @@
 
 > **Machine update:** The core now owns single-hart flat-image execution, RAM, UART and reset through `Machine`. The workbench uses this API. Windows MinGW-W64 GCC 14.2 and WSL Ubuntu GCC 13.3 each built with CMake/Ninja and ran `ctest --test-dir <build> --output-on-failure --timeout 45`. Seven suites passed, including Machine and runner. Toolchain and GUI were skipped for missing GNU RISC-V binutils. ELF boot remains NOT_RUN.
 
-> **Phase 2 bare-metal gate PASS:** Windows MinGW-W64 GCC 14.2 and WSL Ubuntu GCC 13.3 each passed 8 suites, 0 failed, 2 skipped (GNU RISC-V binutils unavailable for workbench toolchain and GUI). After the [CMake build](../README.md#run-the-bare-metal-uart-guest), run `ctest --test-dir build --output-on-failure --timeout 45` and `./build/wuwacp tests/fixtures/hello.elf`. The Clang/LLD 18.1.3 guest entered at `0x80000002`, emitted `Hello World!` plus LF and reached a breakpoint at `0x8000002e` after 74 retired instructions. Full UART compatibility, QEMU differential and WUWAOS boot remain unverified.
+> **Phase 2 bare-metal gate PASS:** Windows MinGW-W64 GCC 14.2 and WSL Ubuntu GCC 13.3 each passed 8 suites, 0 failed, 2 skipped (GNU RISC-V binutils unavailable for workbench toolchain and GUI). The current manual command is `./build/wuwacp tests/fixtures/hello.elf`. The Clang/LLD 18.1.3 guest entered at `0x80000002`, emitted `Hello World!` plus LF and reached a breakpoint at `0x8000002e` after 74 retired instructions. Full UART compatibility, QEMU differential and WUWAOS boot remain unverified.
 
 ## Definition of done for every phase
 
@@ -113,20 +113,20 @@ TLB + ASID invalidation; GDB remote protocol; snapshot/replay; VirtIO GPU/tablet
 
 ## Phase 3 direct entry evidence
 
-Windows GCC 14.2 Release, `build/direct/privilege_check` and the README direct
+Windows GCC 14.2 Release, `build/release/tests/bench_privilege` and the README direct
 command with the local WUWAOS build/kernel.elf. Boot banner, trap installation
 and page pool reported. Expected next stop: satp write at 0x8020406a before Phase 4.
 SBI TIME records a deadline. Timer delivery belongs to Phase 5.
 
 ## Phase 4 translation evidence
 
-Windows Release: `build/direct/mmu_check` covers superpages, access controls,
+Windows Release: `build/release/tests/bench_mmu` covers superpages, access controls,
 A/D and a fault, remap and SRET retry. The Phase 3 command with 17000000
 attempts reached Sv39 and the user shell in polling mode without a disk.
 
 ## Phase 5 timer evidence
 
-Windows Release: `timer_check` drove SBI TIME, WFI and a delegated STIP trap.
+Windows Release: `bench_timer` drove SBI TIME, WFI and a delegated STIP trap.
 Twice running direct mode with 25000000 slots and `--rx` containing
 `demo sync` plus LF completed the child and wait, with 107 timer wakeups,
 0 timer trap entries and 14482085 retired instructions each time. The guest
@@ -147,6 +147,16 @@ probe, echo worked, spawn quick followed by wait collected PID 4 with status
 40, and ps showed UART and WUFS IRQ handlers, 44/44 block completions,
 0 I/O or protocol errors. Ctrl+] ended each session. No physical terminal,
 power-cut durability, swap device or firmware boot was tested.
+
+## Manual hardware exercise follow-up
+
+Phase 5 preemption PASS. A separate WUFS ELF ran a 1,500,000-iteration
+loop in U-mode. Windows Release reported six STIP entries, six guest
+time-slice expirations and six scheduler timer interrupts. The shell
+collected exit status 37. The first script redundantly waited after run
+had already collected the child. The [standalone exercise](../tests/README.md)
+uses run followed by ps. WSL Ubuntu GCC 13.3 Release reported PASS with
+112413892 retired instructions and six STIP entries. Timing is functional simulation, not cycle accuracy.
 
 ## Next concrete work package
 

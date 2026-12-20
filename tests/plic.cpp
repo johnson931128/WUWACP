@@ -1,7 +1,7 @@
 #include "wuwacp/devices/plic.hpp"
 #include <iostream>
 using namespace wuwacp;
-int main() {
+int exercise(std::uint64_t &) {
     Plic p;
     constexpr unsigned claim = 0x200004, enable = 0x2000, threshold = 0x200000;
     p.write(4, 2);
@@ -24,5 +24,5 @@ int main() {
     p.write(claim, 1);
     if (p.asserted() || p.read(claim) || p.read_u32(2, AccessType::Load).ok())
         return 4;
-    std::cout << "PLIC PASS";
+    return 0;
 }

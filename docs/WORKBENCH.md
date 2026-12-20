@@ -90,17 +90,9 @@ Snapshots expose the newest 4 KiB of transmitted bytes as `uart_hex` and a
 `uart_truncated` flag, plus `uart_rx_pending`. Use `rx 4243` to enqueue
 the two bytes directly through the command stream.
 
-## Regression checks
+## Manual checks
 
-`ctest --test-dir build --output-on-failure` runs the core tests and, when
-Python is available, the workbench runner test. The assembly integration
-requires GNU RV64 binutils. The desktop integration additionally requires Tk
-and a display (on headless Linux, run CTest under Xvfb). Missing optional
-tools are reported as skipped. Set `WUWACP_GNU_PREFIX` to override the
-tool prefix used by the integration tests.
-
-Verified on Linux with GCC 14.2, GNU RISC-V binutils 2.44 and Tk under
-Xvfb: all seven CTest suites passed, including the desktop workflow from
-assembly through step, run, RAM inspection, UART transmit/receive, reset, and
-invalid-source handling.
-Native Windows execution has not been verified.
+Build `wuwacp_workbench` and run one script, for example
+`python tests/workbench_runner_test.py build/wuwacp_workbench`.
+The toolchain and GUI scripts need GNU RV64 binutils, with Tk and a display
+for the GUI. See [individual targets](../tests/README.md).

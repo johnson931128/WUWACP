@@ -21,7 +21,7 @@ struct Fixture {
         fs::remove(directory, ec);
     }
 };
-int main() {
+int exercise(std::uint64_t &) {
     Fixture fixture;
     Ram ram(4096);
     VirtioBlock b(ram, fixture.path.string());
@@ -77,5 +77,5 @@ int main() {
     b.write(0x70, 0);
     if (b.interrupt() || b.read(0x44) || b.read(0x70))
         return 7;
-    std::cout << "VirtIO block PASS";
+    return 0;
 }

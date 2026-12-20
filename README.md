@@ -103,16 +103,21 @@ Direct boot includes M/S/U state, trap routing, Sv39, virtual time, UART,
 PLIC and one VirtIO block device. Phase 7 targets real OpenSBI firmware boot.
 See the [architecture contract](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md).
 
-## Tests
+## Manual hardware checks
+
+The default build excludes test executables. Choose one target, then run it
+with an optional positive repeat count. For example, to exercise the CPU:
 
 ```sh
-cmake --build build
-ctest --test-dir build --output-on-failure
+cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/release --target bench_cpu
+./build/release/tests/bench_cpu 3
 ```
 
-- **Linux physical bus update:** 7 suites passed with GCC 14.2 and GNU RISC-V binutils 2.44, including the bus, runner and toolchain suites. The GUI suite was skipped because no working display was available; the earlier UART workbench passed it under Xvfb.
-- **ELF CLI update:** Windows MinGW-W64 GCC 14.2 and WSL Ubuntu GCC 13.3 each passed eight suites including `machine`, `elf_cli` and `workbench_runner`. Toolchain and GUI tests skipped on both because GNU RISC-V binutils were unavailable.
-- **QEMU:** a bare-metal UART reference ran on QEMU `virt`; WUWACP full-system boot and instruction-by-instruction differential checks remain unverified.
+The report includes PASS/FAIL, elapsed nanoseconds and guest instructions
+retired. Direct device checks execute zero guest instructions. See the
+[hardware check guide](tests/README.md) for individual targets and a full
+WUWAOS time-slice exercise. No regression suite runs automatically.
 
 ## References
 
