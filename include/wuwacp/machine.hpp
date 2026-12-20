@@ -18,8 +18,9 @@ public:
     static constexpr std::uint64_t uart_base = 0x10000000;
     static constexpr std::uint64_t uart_extent = 0x100;
 
-    // Reject images larger than RAM with std::invalid_argument.
-    explicit Machine(std::vector<std::uint8_t> image, Uart::Sink sink = {});
+    // Reject oversized images and odd or out-of-RAM entries with std::invalid_argument.
+    explicit Machine(std::vector<std::uint8_t> image, Uart::Sink sink = {},
+                     std::uint64_t entry = ram_base);
     ~Machine();
     Machine(const Machine&) = delete;
     Machine& operator=(const Machine&) = delete;

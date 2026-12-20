@@ -76,5 +76,9 @@ void test_bounds() {
 int main() {
     test_execution_and_reset();
     test_bounds();
+    Machine alternate({0, 0, 0x01, 0}, {}, Machine::ram_base + 2);
+    check(alternate.step(), "execute compressed nop at alternate entry");
+    alternate.reset();
+    check(alternate.hart().pc() == Machine::ram_base + 2, "restore alternate entry");
     return failures == 0 ? 0 : 1;
 }

@@ -48,7 +48,7 @@ Requirements: x0 is hard-wired to zero; RV64 word operations sign-extend as spec
 `Machine` owns the hart, physical bus, RAM and polled UART. Construction takes a flat
 image of up to 1 MiB and an optional host TX callback. Reset restores the original
 image at RAM base, zeroes the remaining RAM, resets the hart and UART RX queue,
-sets PC to RAM base and SP to the exclusive RAM end, and clears the last step.
+sets PC to the configured entry (RAM base by default) and SP to the exclusive RAM end, and clears the last step.
 The workbench retains its own image limit (64 KiB reserved for stack), serial
 log and command protocol. It clears the log separately on reset.
 
@@ -62,6 +62,21 @@ and wrapping registrations. Each request must fit entirely inside one mapped reg
 returns `AccessFault` before calling a device. A request keeps its original width and receives an
 endpoint-local offset. RAM checks alignment, and the UART adapter permits byte data transfers
 only. The debugger's RAM view reads the RAM endpoint directly so it never consumes UART input.
+
+### Implemented: bare-metal ELF entry
+
+The CLI reads at most 16 MiB. The loader accepts little-endian RISC-V ELF64
+`ET_EXEC` files using the standard ELF64 program header size and count encoding.
+It checks table and file bounds before reading bytes. Nonempty `PT_LOAD` segments
+must have equal virtual and physical addresses in RAM, ascending and disjoint
+ranges, valid alignment and `p_filesz <= p_memsz`. A fresh zeroed image preserves
+the BSS tail. The two-byte-aligned entry must have at least two file-backed bytes
+in an executable segment. Reset restores that entry and image.
+
+Dynamic loading, relocations and runtime segment protection are outside this
+mode. The CPU checks instructions as it executes them. The CLI stops at any
+trap and reports it on stderr. A breakpoint is the bare-metal stop convention.
+The polled UART receives optional preloaded bytes and sends raw bytes to stdout.
 
 ## 4. Privilege and Sv39
 

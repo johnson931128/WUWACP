@@ -22,6 +22,27 @@ WUWACP 是從零實作的 RISC-V 64 位元模擬器。現在可以在桌面工�
 
 ## Quick start
 
+### Run the bare-metal UART guest
+
+Build with a C++20 compiler, CMake and Ninja. The repository includes a small linked [RV64 guest](tests/fixtures/hello.S).
+
+```sh
+cmake -S . -B build -G Ninja
+cmake --build build
+./build/wuwacp tests/fixtures/hello.elf
+```
+
+Expect `Hello World!` on stdout and a breakpoint diagnostic on stderr. The CLI accepts a static ELF up to 16 MiB with identity-mapped load segments in the 1 MiB RAM window. Use `--max-steps N` to change the default budget of 1,000,000 instructions and `--rx TEXT` to preload up to 16 UART bytes. Exit codes are 0 for a breakpoint, 1 for another guest trap, 2 for host/input errors and 3 for budget exhaustion. A breakpoint alone does not verify the guest output.
+
+To rebuild the fixture from the repository root with Clang and LLD 18:
+
+```sh
+cd tests/fixtures
+clang --target=riscv64-unknown-elf -march=rv64imac -mabi=lp64 -nostdlib -fuse-ld=lld -Wl,-T,hello.ld,-s,--build-id=none,-z,max-page-size=256 hello.S -o hello.elf
+```
+
+### Desktop workbench
+
 For the desktop workbench, install a C++20 compiler, CMake, Ninja, Python 3.10+ with Tkinter, and **GNU RISC-V binutils**. The host compiler builds WUWACP; the RISC-V tools assemble and link the guest program. See the [setup guide](docs/WORKBENCH.md#run-on-windows-or-linux) for Windows/Linux details and custom tool paths.
 
 From the repository root:
@@ -47,7 +68,7 @@ Try the [UART transmit example](docs/WORKBENCH.md#try-uart-transmit) or [poll fo
 | RV64 CPU | Single-hart interpreter with RV64IMAC, Zicsr, Zifencei, and baseline CSRs. |
 | Machine | The [core API](include/wuwacp/machine.hpp) runs flat images with one hart, a physical bus, 1 MiB RAM and polled UART. It supports bounded execution, trap inspection and reset. |
 | Assembly workbench | Available. Runs local source through the interpreter and a shared physical bus that routes to RAM or polled UART TX/RX, with step, run, reset, and guest trap reporting. |
-| Full-system boot | Not implemented. The `wuwacp` executable does not load ELF guests or boot WUWAOS. The workbench uses the physical bus with a small RAM/UART map, not the planned full `virt` platform. |
+| Bare-metal CLI | Static RV64 ELF loading and UART Hello World verified. WUWAOS and firmware boot remain planned. |
 
 ## Architecture and next milestone
 
@@ -55,10 +76,10 @@ Try the [UART transmit example](docs/WORKBENCH.md#try-uart-transmit) or [poll fo
 Available:  RV64 source → GNU RISC-V binutils → workbench → Machine
                                                            └─ Hart → Bus → RAM / UART
 
-Planned:    guest ELF → machine + physical bus → RAM / UART / other MMIO
+Available:  guest ELF → wuwacp CLI → ELF loader → Machine → Hart → Bus → RAM / UART
 ```
 
-The next full-system milestone is to **load a bare-metal RV64 ELF and have the guest print over UART**. Later work adds privilege modes and traps, Sv39, timers and interrupts, then PLIC and VirtIO block for an interactive WUWAOS shell. Booting through real OpenSBI and the existing flash/disk path is a separate milestone after direct boot. See the [architecture contract](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md) for the details and acceptance gates.
+The next milestone covers **privilege modes, trap handling and the direct-boot contract**. Later work adds Sv39, timers and interrupts, then PLIC and VirtIO block for an interactive WUWAOS shell. Booting through real OpenSBI and the existing flash/disk path is a separate milestone after direct boot. See the [architecture contract](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md) for the details and acceptance gates.
 
 ## Tests
 
@@ -68,7 +89,7 @@ ctest --test-dir build --output-on-failure
 ```
 
 - **Linux physical bus update:** 7 suites passed with GCC 14.2 and GNU RISC-V binutils 2.44, including the bus, runner and toolchain suites. The GUI suite was skipped because no working display was available; the earlier UART workbench passed it under Xvfb.
-- **Machine update:** Windows MinGW-W64 GCC 14.2 and WSL Ubuntu GCC 13.3 each passed seven suites including `machine` and `workbench_runner`. Toolchain and GUI tests skipped on both because GNU RISC-V binutils were unavailable.
+- **ELF CLI update:** Windows MinGW-W64 GCC 14.2 and WSL Ubuntu GCC 13.3 each passed eight suites including `machine`, `elf_cli` and `workbench_runner`. Toolchain and GUI tests skipped on both because GNU RISC-V binutils were unavailable.
 - **QEMU:** a bare-metal UART reference ran on QEMU `virt`; WUWACP full-system boot and instruction-by-instruction differential checks remain unverified.
 
 ## References

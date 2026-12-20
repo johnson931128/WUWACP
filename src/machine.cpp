@@ -118,22 +118,26 @@ private:
 
 struct Machine::Platform {
     const std::vector<std::uint8_t> image;
+    const std::uint64_t entry;
     Ram ram;
     Uart uart;
     UartEndpoint endpoint;
     PhysicalBus bus;
 
-    Platform(std::vector<std::uint8_t> bytes, Uart::Sink sink)
-        : image(std::move(bytes)), uart(std::move(sink)), endpoint(uart) {
+    Platform(std::vector<std::uint8_t> bytes, Uart::Sink sink, std::uint64_t pc)
+        : image(std::move(bytes)), entry(pc), uart(std::move(sink)), endpoint(uart) {
         if (image.size() > ram_size) throw std::invalid_argument("Flat image exceeds RAM");
+        if (entry < ram_base || entry - ram_base >= ram_size || entry % 2 != 0) {
+            throw std::invalid_argument("Invalid machine entry point");
+        }
         if (!bus.map(ram_base, ram_size, ram) || !bus.map(uart_base, uart_extent, endpoint)) {
             throw std::logic_error("Invalid machine memory map");
         }
     }
 };
 
-Machine::Machine(std::vector<std::uint8_t> image, Uart::Sink sink)
-    : platform_(std::make_unique<Platform>(std::move(image), std::move(sink))) {
+Machine::Machine(std::vector<std::uint8_t> image, Uart::Sink sink, std::uint64_t entry)
+    : platform_(std::make_unique<Platform>(std::move(image), std::move(sink), entry)) {
     reset();
 }
 
@@ -142,7 +146,7 @@ Machine::~Machine() = default;
 void Machine::reset() {
     platform_->ram.reset(platform_->image);
     platform_->uart.reset();
-    hart_.reset(ram_base);
+    hart_.reset(platform_->entry);
     hart_.write_register(2, ram_base + ram_size); // Initial stack pointer.
     last_.reset();
 }

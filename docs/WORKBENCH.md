@@ -12,7 +12,7 @@ interpreter. It does not replace the QEMU virt / WUWAOS boot roadmap.
 Guest memory is little-endian RAM at 0x80000000, 1 MiB. The flat program
 starts at the base, and the top 64 KiB is reserved for stack space. The workbench
 initializes sp to the top of RAM. This mode includes polled UART transmit and
-receive MMIO. No firmware, syscalls, or ELF boot are provided here. Existing Hart semantics and the base executable remain unchanged.
+receive MMIO. No firmware, syscalls, or ELF boot are provided here.
 
 ## Run on Windows or Linux
 
@@ -49,8 +49,7 @@ which setup is missing rather than running stale source.
 Use only trusted local assembly. GNU assembly directives can access files under
 your account, and the workbench does not sandbox the host-side toolchain.
 Guest code runs inside flat emulated RAM. It can transmit and receive through the teaching
-UART, but cannot use Linux syscalls or boot WUWAOS. The existing `wuwacp` executable is
-unchanged and still does not load ELF guests.
+UART, but cannot use Linux syscalls or boot WUWAOS. The separate [wuwacp CLI](../README.md#run-the-bare-metal-uart-guest) loads static bare-metal ELF guests.
 
 The lower-level `wuwacp_workbench IMAGE.bin` sends one JSON snapshot on startup,
 then on each `step`, `run N`, or `reset` command. `memory HEXADDR` reads

@@ -14,6 +14,7 @@ add_library(wuwacp_core
     src/cpu/executor.cpp
     src/cpu/hart.cpp
     src/devices/uart.cpp
+    src/elf_loader.cpp
     src/machine.cpp
     src/memory/physical_bus.cpp
 )
@@ -101,6 +102,9 @@ target_link_libraries(wuwacp_workbench PRIVATE wuwacp_core)
 
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
+    add_test(NAME elf_cli
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/elf_cli_test.py"
+                "$<TARGET_FILE:wuwacp>")
     add_test(NAME workbench_runner
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/workbench_runner_test.py"
                 "$<TARGET_FILE:wuwacp_workbench>")
