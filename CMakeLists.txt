@@ -18,6 +18,7 @@ add_library(wuwacp_core
     src/cpu/trap.cpp
     src/memory/ram.cpp
     src/direct_boot.cpp
+    src/memory/mmu.cpp
     src/machine.cpp
     src/memory/physical_bus.cpp
 )
@@ -38,6 +39,8 @@ target_link_libraries(wuwacp
 
 option(WUWACP_BUILD_TESTS "Build standalone checks" ON)
 if(WUWACP_BUILD_TESTS)
+    add_executable(mmu_check tests/mmu.cpp)
+    target_link_libraries(mmu_check PRIVATE wuwacp_core)
     add_executable(privilege_check tests/privilege.cpp)
     target_link_libraries(privilege_check PRIVATE wuwacp_core)
 endif()

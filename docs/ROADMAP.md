@@ -115,6 +115,12 @@ command with the local WUWAOS build/kernel.elf. Boot banner, trap installation
 and page pool reported. Expected next stop: satp write at 0x8020406a before Phase 4.
 SBI TIME records a deadline. Timer delivery belongs to Phase 5.
 
+## Phase 4 translation evidence
+
+Windows Release: `build/direct/mmu_check` covers superpages, access controls,
+A/D and a fault, remap and SRET retry. The Phase 3 command with 17000000
+attempts reached Sv39 and the user shell in polling mode without a disk.
+
 ## Next concrete work package
 
 **Phase 3 next** — start with privilege state and CSR access checks, then trap entry, delegation and return tests before the direct-boot handoff. The Phase 0 QEMU baseline and external Phase 1 ISA comparisons are still pending.

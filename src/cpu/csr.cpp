@@ -36,6 +36,7 @@ std::optional<std::uint64_t> CsrFile::read(std::uint16_t address) const noexcept
     case 0x104:
     case 0x144:
         return reg[address + 0x200] & reg[0x303];
+    case 0x180:
     case 0x105:
     case 0x106:
     case 0x140:
@@ -102,6 +103,10 @@ bool CsrFile::write(std::uint16_t address, std::uint64_t value) noexcept {
         reg[0x344] = (reg[0x344] & ~mask) | (value & mask);
         return true;
     }
+    case 0x180:
+        if ((value >> 60) == 0) value = 0;
+        else if ((value >> 60) != 8) return true;
+        break;
     case 0x302:
         value &= 0xb3ff;
         break;

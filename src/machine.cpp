@@ -1,3 +1,4 @@
+#include "wuwacp/memory/mmu.hpp"
 #include "wuwacp/memory/ram.hpp"
 #include "wuwacp/direct_boot.hpp"
 #include "wuwacp/machine.hpp"
@@ -64,11 +65,12 @@ void Machine::reset() {
 }
 
 unsigned Machine::run(unsigned budget) {
+    Mmu mmu(platform_->bus, hart_.csrs());
     unsigned retired = 0;
     for (unsigned attempts = 0; attempts < budget; ++attempts) {
         if (!platform_->direct && last_ && !last_->retired())
             break;
-        last_ = hart_.step(platform_->bus);
+        last_ = hart_.step(mmu);
         if (last_->retired()) {
             ++retired;
         } else if (platform_->direct) {

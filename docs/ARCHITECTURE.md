@@ -90,6 +90,10 @@ The machine must support M/S/U privileges, their relevant CSRs, exception/interr
 
 Any minimal SBI implementation provided by the **direct-boot shortcut** is a development compatibility layer and must be kept out of the real OpenSBI execution path.
 
+Implemented Sv39 with an uncached three-level walk on Machine fetch and data
+accesses, 4 KiB / 2 MiB / 1 GiB pages, MPRV, SUM, MXR, hardware A/D updates and
+privilege-checked SFENCE.VMA. Page-table accesses use physical bus operations.
+
 ## 5. Address map and devices
 
 The target is the portion of QEMU `virt` needed by WUWAOS, not an invented board. Starting points for planning:

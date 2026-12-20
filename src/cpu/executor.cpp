@@ -258,7 +258,7 @@ template <typename OpFn>
         return TrapInfo{ExceptionCode::StoreAmoAddressMisaligned, addr};
     }
 
-    const auto loaded = memory.read_u32(addr, AccessType::Load);
+    const auto loaded = memory.read_u32(addr, AccessType::Store);
     if (!loaded.ok()) {
         return TrapInfo{map_store_error(loaded.error), addr};
     }
@@ -287,7 +287,7 @@ template <typename OpFn>
         return TrapInfo{ExceptionCode::StoreAmoAddressMisaligned, addr};
     }
 
-    const auto loaded = memory.read_u64(addr, AccessType::Load);
+    const auto loaded = memory.read_u64(addr, AccessType::Store);
     if (!loaded.ok()) {
         return TrapInfo{map_store_error(loaded.error), addr};
     }
@@ -994,6 +994,14 @@ std::optional<TrapInfo> execute_instruction(
         case Opcode::Mret: case Opcode::Sret:
             if (hart.return_from_trap(inst.opcode == Opcode::Mret)) return std::nullopt;
             return TrapInfo{ExceptionCode::IllegalInstruction, inst.raw};
+        case Opcode::SfenceVma:
+            if (hart.csrs().mode == Mode::User || (hart.csrs().mode == Mode::Supervisor &&
+                (hart.csrs().reg[0x300] & status::tvm))) {
+                return TrapInfo{ExceptionCode::IllegalInstruction, inst.raw};
+            }
+            // No TLB: every reference already walks the current page tables.
+            hart.set_pc(next_pc);
+            return std::nullopt;
         case Opcode::Wfi:
             if (hart.csrs().mode == Mode::User || (hart.csrs().mode != Mode::Machine &&
                 (hart.csrs().reg[0x300] & status::tw))) {
