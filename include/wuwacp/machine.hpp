@@ -3,6 +3,7 @@
 #include "wuwacp/cpu/hart.hpp"
 #include "wuwacp/devices/uart.hpp"
 
+#include <string>
 #include <memory>
 #include <optional>
 #include <span>
@@ -22,7 +23,7 @@ public:
 
     // Reject oversized images and odd or out-of-RAM entries with std::invalid_argument.
     explicit Machine(std::vector<std::uint8_t> image, Uart::Sink sink = {},
-                     std::uint64_t entry = ram_base, bool direct = false);
+                     std::uint64_t entry = ram_base, bool direct = false, const std::string& disk = {});
     ~Machine();
     Machine(const Machine&) = delete;
     Machine& operator=(const Machine&) = delete;
@@ -30,7 +31,7 @@ public:
     std::uint64_t timer_wakeups() const noexcept;
     std::uint64_t timer_interrupts() const noexcept;
     void reset();
-    // A trap stops execution until reset. Only retired instructions count.
+    // Direct mode routes traps and counts idle slots against the budget. Other modes stop on traps.
     [[nodiscard]] unsigned run(unsigned budget);
     [[nodiscard]] bool step() { return run(1) == 1; }
     [[nodiscard]] const Hart& hart() const noexcept { return hart_; }

@@ -1,6 +1,8 @@
 #include "wuwacp/direct_boot.hpp"
 #include "wuwacp/devices/timer.hpp"
 #include "wuwacp/machine.hpp"
+#include "wuwacp/devices/plic.hpp"
+#include "wuwacp/devices/virtio_block.hpp"
 #include <string_view>
 
 namespace wuwacp {
@@ -56,7 +58,7 @@ struct Tree {
     }
 };
 } // namespace
-Buffer device_tree() {
+Buffer device_tree(bool disk) {
     Tree t;
     t.begin("");
     t.cells("#address-cells", {2});
@@ -83,7 +85,26 @@ Buffer device_tree() {
     t.end();
     t.end();
     t.end();
+    t.begin("plic@c000000");
+    t.string("compatible", "riscv,plic0");
+    t.cells("reg", {0, Plic::base, 0, Plic::extent});
+    t.cells("interrupt-controller", {});
+    t.cells("#interrupt-cells", {1});
+    t.cells("phandle", {2});
+    t.cells("interrupts-extended", {1, 9});
+    t.cells("riscv,ndev", {31});
+    t.end();
+    if (disk) {
+        t.begin("virtio@10001000");
+        t.string("compatible", "virtio,mmio");
+        t.cells("reg", {0, VirtioBlock::base, 0, VirtioBlock::extent});
+        t.cells("interrupt-parent", {2});
+        t.cells("interrupts", {1});
+        t.end();
+    }
     t.begin("uart@10000000");
+    t.cells("interrupt-parent", {2});
+    t.cells("interrupts", {10});
     t.string("compatible", "ns16550a");
     t.cells("reg", {0, Machine::uart_base, 0, Machine::uart_extent});
     t.end();

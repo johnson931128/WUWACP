@@ -1,4 +1,6 @@
 #include "wuwacp/devices/timer.hpp"
+#include "wuwacp/devices/plic.hpp"
+#include "wuwacp/devices/virtio_block.hpp"
 #include "wuwacp/memory/mmu.hpp"
 #include "wuwacp/memory/ram.hpp"
 #include "wuwacp/direct_boot.hpp"
@@ -19,9 +21,12 @@ struct Machine::Platform {
     Ram ram;
     Uart uart;
     UartEndpoint endpoint;
+    Plic plic;
+    std::optional<VirtioBlock> block;
     PhysicalBus bus;
 
-    Platform(std::vector<std::uint8_t> bytes, Uart::Sink sink, std::uint64_t pc, bool boot)
+    Platform(std::vector<std::uint8_t> bytes, Uart::Sink sink, std::uint64_t pc, bool boot,
+             const std::string &disk)
         : image(std::move(bytes)), entry(pc), direct(boot), size(boot ? direct_size : ram_size),
           ram(size), uart(std::move(sink)), endpoint(uart) {
         if (image.size() > (boot ? dtb_offset : ram_size))
@@ -29,14 +34,24 @@ struct Machine::Platform {
         if (entry < ram_base || entry - ram_base >= (boot ? dtb_offset : ram_size) || entry % 2 != 0) {
             throw std::invalid_argument("Invalid machine entry point");
         }
+        if (direct && !bus.map(Plic::base, Plic::extent, plic))
+            throw std::logic_error("Invalid PLIC mapping");
+        if (!disk.empty()) {
+            if (!direct)
+                throw std::invalid_argument("Disk requires direct mode");
+            block.emplace(ram, disk);
+            if (!bus.map(VirtioBlock::base, VirtioBlock::extent, *block))
+                throw std::logic_error("Invalid disk mapping");
+        }
         if (!bus.map(ram_base, size, ram) || !bus.map(uart_base, uart_extent, endpoint)) {
             throw std::logic_error("Invalid machine memory map");
         }
     }
 };
 
-Machine::Machine(std::vector<std::uint8_t> image, Uart::Sink sink, std::uint64_t entry, bool direct)
-    : platform_(std::make_unique<Platform>(std::move(image), std::move(sink), entry, direct)) {
+Machine::Machine(std::vector<std::uint8_t> image, Uart::Sink sink, std::uint64_t entry, bool direct,
+                 const std::string &disk)
+    : platform_(std::make_unique<Platform>(std::move(image), std::move(sink), entry, direct, disk)) {
     reset();
 }
 
@@ -48,7 +63,10 @@ void Machine::reset() {
     hart_.reset(platform_->entry);
     if (platform_->direct) {
         platform_->timer = {};
-        const auto tree = device_tree();
+        platform_->plic = {};
+        if (platform_->block)
+            platform_->block->reset();
+        const auto tree = device_tree(platform_->block.has_value());
         for (std::size_t i = 0; i < tree.size(); ++i) {
             if (platform_->ram.write_u8(dtb_offset + i, tree[i]) != MemoryError::None)
                 throw std::logic_error("DTB exceeds RAM");
@@ -75,6 +93,14 @@ unsigned Machine::run(unsigned budget) {
         auto &timer = platform_->timer;
         timer.tick(c);
         if (platform_->direct) {
+            auto &plic = platform_->plic;
+            plic.line(10, platform_->uart.interrupt());
+            plic.line(1, platform_->block && platform_->block->interrupt());
+            constexpr auto seip = 1ULL << 9;
+            if (plic.asserted())
+                c.reg[0x344] |= seip;
+            else
+                c.reg[0x344] &= ~seip;
             if (hart_.waiting && !(c.reg[0x304] & c.reg[0x344]))
                 continue;
             if (hart_.waiting && (c.reg[0x304] & c.reg[0x344] & Timer::stip))

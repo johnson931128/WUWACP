@@ -17,6 +17,8 @@ constexpr std::uint8_t transmitter_empty = 1U << 6;
 Uart::Uart(Sink sink) : sink_(std::move(sink)) {}
 
 std::optional<std::uint8_t> Uart::read(std::uint64_t offset) noexcept {
+    if (offset == 1)
+        return rx_enabled_;
     if (offset == line_status) {
         // Status is a peek. TX drains immediately; RX ready follows the queue.
         constexpr std::uint8_t tx_ready = transmit_holding_empty | transmitter_empty;
@@ -33,7 +35,11 @@ std::optional<std::uint8_t> Uart::read(std::uint64_t offset) noexcept {
     return value;
 }
 
-bool Uart::write(std::uint64_t offset, std::uint8_t value) const {
+bool Uart::write(std::uint64_t offset, std::uint8_t value) {
+    if (offset == 1) {
+        rx_enabled_ = value & 1;
+        return true;
+    }
     if (offset != data_register)
         return false;
     if (sink_)
@@ -55,6 +61,7 @@ bool Uart::enqueue_rx(std::span<const std::uint8_t> bytes) noexcept {
 std::size_t Uart::rx_pending() const noexcept { return rx_size_; }
 
 void Uart::reset() noexcept {
+    rx_enabled_ = false;
     rx_head_ = 0;
     rx_size_ = 0;
 }

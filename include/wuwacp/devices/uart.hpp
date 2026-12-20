@@ -10,7 +10,7 @@
 
 namespace wuwacp {
 
-// Minimal polled 16550-style UART. The platform owns the MMIO base and
+// Minimal polled and RX-interrupt 16550-style UART. The platform owns the MMIO base and
 // access widths; this device sees only offsets and bytes.
 class Uart {
 public:
@@ -20,7 +20,8 @@ public:
     explicit Uart(Sink sink);
 
     [[nodiscard]] std::optional<std::uint8_t> read(std::uint64_t offset) noexcept;
-    [[nodiscard]] bool write(std::uint64_t offset, std::uint8_t value) const;
+    [[nodiscard]] bool write(std::uint64_t offset, std::uint8_t value);
+    bool interrupt() const {return rx_enabled_ && rx_size_;}
 
     // Host-side injection. All bytes are queued in order, or none are.
     [[nodiscard]] bool enqueue_rx(std::span<const std::uint8_t> bytes) noexcept;
@@ -28,6 +29,7 @@ public:
     void reset() noexcept;
 
 private:
+    bool rx_enabled_ = false;
     Sink sink_;
     std::array<std::uint8_t, receive_capacity> receive_{};
     std::size_t rx_head_ = 0;

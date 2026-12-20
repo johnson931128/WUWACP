@@ -12,6 +12,12 @@ class Ram final : public MemoryInterface {
         bytes_.resize(size_);
     }
 
+    // DMA is restricted to the RAM endpoint. No MMIO or host pointer arithmetic outside it.
+    std::span<std::uint8_t> dma(std::uint64_t offset,std::size_t length) {
+        if(offset>=bytes_.size()||length>bytes_.size()-offset)return {};
+        return {bytes_.data()+offset,length};
+    }
+
     bool inspect(std::uint64_t offset, std::span<std::uint8_t> out) const {
         if (offset >= bytes_.size() || out.size() > bytes_.size() - offset)
             return false;

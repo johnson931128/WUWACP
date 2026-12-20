@@ -20,6 +20,8 @@ add_library(wuwacp_core
     src/direct_boot.cpp
     src/memory/mmu.cpp
     src/devices/timer.cpp
+    src/devices/plic.cpp
+    src/devices/virtio_block.cpp
     src/machine.cpp
     src/memory/physical_bus.cpp
 )
@@ -44,6 +46,10 @@ if(WUWACP_BUILD_TESTS)
     target_link_libraries(mmu_check PRIVATE wuwacp_core)
     add_executable(timer_check tests/timer.cpp)
     target_link_libraries(timer_check PRIVATE wuwacp_core)
+    add_executable(plic_check tests/plic.cpp)
+    target_link_libraries(plic_check PRIVATE wuwacp_core)
+    add_executable(block_check tests/block.cpp)
+    target_link_libraries(block_check PRIVATE wuwacp_core)
     add_executable(privilege_check tests/privilege.cpp)
     target_link_libraries(privilege_check PRIVATE wuwacp_core)
 endif()

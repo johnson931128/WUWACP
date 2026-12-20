@@ -113,6 +113,16 @@ The target is the portion of QEMU `virt` needed by WUWAOS, not an invented board
 
 The UART must model registers including the WUWAOS-used line-status bits. VirtIO MMIO must support modern (v2) negotiation, queue addresses, descriptor/avail/used rings, Guest Physical DMA, block I/O and FLUSH semantics. The PLIC must support device IRQ routing and claim/complete needed by the guest.
 
+### Implemented direct-mode peripherals
+
+A single supervisor PLIC context at 0x0c000000 handles 31 sources. UART RX
+interrupts use ID 10. The optional writable raw disk at 0x10001000 uses ID 1.
+VirtIO MMIO v2 exposes one split queue (up to 128 direct descriptors),
+VERSION_1 and FLUSH. Transfers use RAM-only physical DMA. Requests use a
+16-byte header, sector data descriptors and a one-byte status descriptor.
+Queue processing is synchronous on notification. FLUSH calls the host sync
+primitive. Reset clears transport state and preserves the backing image.
+
 ## 6. Two separate boot modes
 
 ### Development: direct kernel boot

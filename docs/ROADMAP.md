@@ -1,5 +1,8 @@
 # WUWACP — Implementation Roadmap
 
+> **Current:** Phase 3–6 direct-boot gates passed on a single hart. See the
+> phase evidence below. The dated entries and matrix are historical snapshots.
+
 > **Status as of 2026-12-07:** Phase 0 build/test harness and Phase 1 (`rv64imac_zicsr_zifencei` single-hart interpreter) are **implemented and verified by local CTest unit suites** (`4/4 PASS` on Windows MinGW-W64 `g++ 14.2.0` + CMake/Ninja/CTest). External QEMU `virt` / `riscv-tests` differential verification and Phases 2–8 remain **PLANNED / NOT_RUN**. Each phase is gated by observed tests, not dates or optimistic progress.
 
 > **Workbench update (2026-12-09):** Its flat RAM and minimal UART TX/RX polling paths have passed Linux runner and GUI tests. This is not full-system Phase 2 acceptance; ELF boot and QEMU differential verification remain pending.
@@ -131,6 +134,21 @@ scheduler masks global interrupts in its idle loop. These runs show timed
 wakeup, not CPU-bound preemption. WUWAOS kernel.elf SHA-256
 `0a99372c004932a5b27320b57d17fdf035671647933d8bb741b48c775124c1a1`.
 
+## Phase 6 direct shell evidence
+
+Windows MinGW GCC 14.2 and WSL Ubuntu GCC 13.3 Release, WUWAOS checkout
+`64b6640`, kernel hash above. Created a disposable WUFS3 disk using
+`python ../WUWAOS/tools/make_disk.py --image build/direct/scratch.img --kernel ../WUWAOS/build/kernel-disk.elf --wufs3`.
+The first Windows run used `--rx` to execute echo, ls, touch probe, write probe
+hello, cat probe, spawn quick and ps. A scripted wait for PID 2 was wrong
+because quick received PID 4. On both platforms the README console command
+with piped input sent commands after each prompt. ls and cat found the saved
+probe, echo worked, spawn quick followed by wait collected PID 4 with status
+40, and ps showed UART and WUFS IRQ handlers, 44/44 block completions,
+0 I/O or protocol errors. Ctrl+] ended each session. No physical terminal,
+power-cut durability, swap device or firmware boot was tested.
+
 ## Next concrete work package
 
-**Phase 3 next** — start with privilege state and CSR access checks, then trap entry, delegation and return tests before the direct-boot handoff. The Phase 0 QEMU baseline and external Phase 1 ISA comparisons are still pending.
+Phase 7 covers firmware boot. External ISA comparisons and a versioned
+WUWAOS QEMU reference remain pending.

@@ -67,14 +67,28 @@ Try the [UART transmit example](docs/WORKBENCH.md#try-uart-transmit) or [poll fo
 128 MiB single-hart supervisor platform with a generated FDT and a development
 SBI layer. This mode bypasses firmware. Budgets include trap attempts.
 
+### Interactive WUWAOS shell
+
+Use a **disposable copy** of a WUFS disk. The guest can change the supplied
+raw image in place. The kernel is loaded separately from the disk.
+
+```sh
+./build/wuwacp --direct --console /path/to/kernel.elf --disk /path/to/copy.img
+```
+
+Press Ctrl+] to leave the console. For bounded execution omit `--console`,
+set `--max-steps 150000000` and supply commands with `--rx` including LF.
+Direct mode feeds queued input in FIFO-sized chunks. The budget includes idle
+ticks. A bounded direct run ends with exit code 3. No OpenSBI image is executed.
+
 ## Current status
 
 | Component | Status |
 | --- | --- |
-| RV64 CPU | Single-hart interpreter with RV64IMAC, Zicsr, Zifencei, and baseline CSRs. |
-| Machine | The [core API](include/wuwacp/machine.hpp) runs flat images with one hart, a physical bus, 1 MiB RAM and polled UART. It supports bounded execution, trap inspection and reset. |
+| RV64 CPU | Single-hart interpreter with RV64IMAC, Zicsr, Zifencei, and privileged CSRs. |
+| Machine | The [core API](include/wuwacp/machine.hpp) runs flat images with one hart, a physical bus and 1 MiB RAM, or a 128 MiB direct platform. It supports bounded execution, trap inspection and reset. |
 | Assembly workbench | Available. Runs local source through the interpreter and a shared physical bus that routes to RAM or polled UART TX/RX, with step, run, reset, and guest trap reporting. |
-| Bare-metal CLI | Static RV64 ELF loading and UART Hello World verified. WUWAOS and firmware boot remain planned. |
+| Bare-metal CLI | Static RV64 ELF loading and UART Hello World verified. Direct WUWAOS shell verified separately. Firmware boot remains planned. |
 
 ## Architecture and next milestone
 
@@ -85,7 +99,9 @@ Available:  RV64 source → GNU RISC-V binutils → workbench → Machine
 Available:  guest ELF → wuwacp CLI → ELF loader → Machine → Hart → Bus → RAM / UART
 ```
 
-The next milestone covers **privilege modes, trap handling and the direct-boot contract**. Later work adds Sv39, timers and interrupts, then PLIC and VirtIO block for an interactive WUWAOS shell. Booting through real OpenSBI and the existing flash/disk path is a separate milestone after direct boot. See the [architecture contract](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md) for the details and acceptance gates.
+Direct boot includes M/S/U state, trap routing, Sv39, virtual time, UART,
+PLIC and one VirtIO block device. Phase 7 targets real OpenSBI firmware boot.
+See the [architecture contract](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md).
 
 ## Tests
 
