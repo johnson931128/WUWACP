@@ -44,6 +44,8 @@ public:
     [[nodiscard]]
     std::uint64_t pc() const noexcept;
 
+    void enter_trap(std::uint64_t cause, std::uint64_t value);
+    bool return_from_trap(bool machine);
     void set_pc(std::uint64_t next_pc) noexcept;
 
     // Single-hart LR/SC reservation set tracking.

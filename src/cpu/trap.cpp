@@ -1,0 +1,51 @@
+#include "wuwacp/cpu/hart.hpp"
+
+namespace wuwacp {
+
+void Hart::enter_trap(std::uint64_t cause, std::uint64_t value) {
+    auto &c = csrs();
+    auto &s = c.reg[0x300];
+    const bool interrupt = cause >> 63;
+    const auto code = cause & ~(1ULL << 63);
+    const bool delegated =
+        c.mode != Mode::Machine && code < 64 && ((c.reg[interrupt ? 0x303 : 0x302] >> code) & 1);
+    const unsigned bank = delegated ? 0x100 : 0x300;
+    c.reg[bank + 0x41] = pc() & ~1ULL;
+    c.reg[bank + 0x42] = cause;
+    c.reg[bank + 0x43] = value;
+    if (delegated) {
+        s = (s & ~(status::spie | status::sie | status::spp)) | ((s & status::sie) << 4) |
+            (c.mode == Mode::Supervisor ? status::spp : 0);
+        c.mode = Mode::Supervisor;
+    } else {
+        s = (s & ~(status::mpie | status::mie | status::mpp)) | ((s & status::mie) << 4) |
+            (static_cast<unsigned>(c.mode) << 11);
+        c.mode = Mode::Machine;
+    }
+    const auto vector = c.reg[bank + 5];
+    set_pc((vector & ~3ULL) + (interrupt && (vector & 1) ? 4 * code : 0));
+    clear_reservation();
+}
+
+bool Hart::return_from_trap(bool machine) {
+    auto &c = csrs();
+    auto &s = c.reg[0x300];
+    if (machine) {
+        if (c.mode != Mode::Machine)
+            return false;
+        c.mode = static_cast<Mode>((s & status::mpp) >> 11);
+        s = (s & ~(status::mpp | status::mie)) | ((s & status::mpie) >> 4) | status::mpie;
+    } else {
+        if (c.mode == Mode::User || (c.mode == Mode::Supervisor && (s & status::tsr)))
+            return false;
+        c.mode = (s & status::spp) ? Mode::Supervisor : Mode::User;
+        s = (s & ~(status::spp | status::sie)) | ((s & status::spie) >> 4) | status::spie;
+    }
+    if (c.mode != Mode::Machine)
+        s &= ~status::mprv;
+    set_pc(c.reg[machine ? 0x341 : 0x141]);
+    clear_reservation();
+    return true;
+}
+
+} // namespace wuwacp

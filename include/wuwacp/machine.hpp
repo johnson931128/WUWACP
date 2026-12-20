@@ -15,12 +15,14 @@ class Machine final {
 public:
     static constexpr std::uint64_t ram_base = 0x80000000;
     static constexpr std::size_t ram_size = 1024 * 1024;
+    static constexpr std::size_t direct_size = 128 * ram_size;
+    static constexpr std::size_t dtb_offset = direct_size - 2 * ram_size;
     static constexpr std::uint64_t uart_base = 0x10000000;
     static constexpr std::uint64_t uart_extent = 0x100;
 
     // Reject oversized images and odd or out-of-RAM entries with std::invalid_argument.
     explicit Machine(std::vector<std::uint8_t> image, Uart::Sink sink = {},
-                     std::uint64_t entry = ram_base);
+                     std::uint64_t entry = ram_base, bool direct = false);
     ~Machine();
     Machine(const Machine&) = delete;
     Machine& operator=(const Machine&) = delete;

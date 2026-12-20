@@ -108,6 +108,13 @@ TLB + ASID invalidation; GDB remote protocol; snapshot/replay; VirtIO GPU/tablet
 | Direct kernel boot | WUWAOS `make run` | — | NOT_RUN |
 | Firmware/disk boot | WUWAOS `make run-disk` | — | NOT_RUN |
 
+## Phase 3 direct entry evidence
+
+Windows GCC 14.2 Release, `build/direct/privilege_check` and the README direct
+command with the local WUWAOS build/kernel.elf. Boot banner, trap installation
+and page pool reported. Expected next stop: satp write at 0x8020406a before Phase 4.
+SBI TIME records a deadline. Timer delivery belongs to Phase 5.
+
 ## Next concrete work package
 
 **Phase 3 next** — start with privilege state and CSR access checks, then trap entry, delegation and return tests before the direct-boot handoff. The Phase 0 QEMU baseline and external Phase 1 ISA comparisons are still pending.

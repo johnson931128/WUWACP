@@ -17,7 +17,7 @@ namespace {
 
 constexpr std::streamoff file_limit = 16 * 1024 * 1024;
 
-wuwacp::ElfImage read_program(const char* path) {
+wuwacp::ElfImage read_program(const char* path, bool direct) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) throw std::runtime_error("Cannot open ELF file");
     const auto size = static_cast<std::streamoff>(file.tellg());
@@ -26,14 +26,16 @@ wuwacp::ElfImage read_program(const char* path) {
     if (!file.seekg(0).read(reinterpret_cast<char*>(bytes.data()), size)) {
         throw std::runtime_error("Cannot read ELF file");
     }
-    return wuwacp::load_elf(bytes);
+    return wuwacp::load_elf(bytes, direct);
 }
 
 int run(int argc, char** argv) {
-    unsigned budget = 1000000;
+    const bool direct = argc > 1 && std::string_view(argv[1]) == "--direct";
+    if (direct) { ++argv; --argc; }
+    unsigned budget = direct ? 100000000 : 1000000;
     std::string_view input;
     if (argc < 2 || argc % 2 != 0) {
-        throw std::invalid_argument("Usage: wuwacp PROGRAM.elf [--max-steps N] [--rx TEXT]");
+        throw std::invalid_argument("Usage: wuwacp [--direct] PROGRAM.elf [--max-steps N] [--rx TEXT]");
     }
     for (int i = 2; i < argc; i += 2) {
         const std::string_view option(argv[i]);
@@ -51,14 +53,14 @@ int run(int argc, char** argv) {
         }
     }
 
-    auto program = read_program(argv[1]);
+    auto program = read_program(argv[1], direct);
 #ifdef _WIN32
     // Preserve guest bytes even when stdout is redirected.
     if (_setmode(_fileno(stdout), _O_BINARY) == -1) throw std::runtime_error("Cannot set binary stdout");
 #endif
     wuwacp::Machine machine(std::move(program.ram), [](std::uint8_t byte) {
         std::cout.put(static_cast<char>(byte));
-    }, program.entry);
+    }, program.entry, direct);
     if (!machine.enqueue_rx({reinterpret_cast<const std::uint8_t*>(input.data()), input.size()})) {
         throw std::invalid_argument("UART input exceeds FIFO capacity");
     }
@@ -67,7 +69,7 @@ int run(int argc, char** argv) {
     if (!std::cout.flush()) throw std::runtime_error("UART output failed");
     const auto& last = machine.last_step();
     std::cerr << "retired=" << retired << " pc=0x" << std::hex << machine.hart().pc();
-    if (last && last->trap) {
+    if (!direct && last && last->trap) {
         const auto& trap = *last->trap;
         std::cerr << " trap=" << wuwacp::exception_name(trap.cause) << " tval=0x" << trap.tval << '\n';
         return trap.cause == wuwacp::ExceptionCode::Breakpoint ? 0 : 1;

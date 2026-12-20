@@ -44,9 +44,9 @@ void validate_header(Bytes file) {
 
 } // namespace
 
-ElfImage load_elf(Bytes file) {
+ElfImage load_elf(Bytes file, bool direct) {
     validate_header(file);
-    ElfImage image{std::vector<std::uint8_t>(Machine::ram_size, 0), field(file, 24)};
+    ElfImage image{std::vector<std::uint8_t>(direct ? Machine::dtb_offset : Machine::ram_size, 0), field(file, 24)};
     const auto table = field(file, 32);
     const auto count = field(file, 56, 2);
     bool executable_entry = false;

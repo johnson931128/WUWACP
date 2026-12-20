@@ -1,12 +1,20 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 
 namespace wuwacp {
 
-// Standard RISC-V CSR addresses implemented in Phase 1 (Zicsr baseline).
-// Privileged trap/status/MMU CSRs are scheduled for Phases 3-4.
+enum class Mode : unsigned { User = 0, Supervisor = 1, Machine = 3 };
+namespace status {
+constexpr unsigned sie = 2, mie = 8, spie = 32, mpie = 128, spp = 256, mpp = 3 << 11;
+constexpr unsigned mprv = 1 << 17, sum = 1 << 18, mxr = 1 << 19;
+constexpr unsigned tvm = 1 << 20, tw = 1 << 21, tsr = 1 << 22;
+constexpr unsigned supervisor = sie | spie | spp | sum | mxr;
+constexpr unsigned machine = supervisor | mie | mpie | mpp | mprv | tvm | tw | tsr;
+constexpr unsigned supervisor_irqs = 0x222;
+}
 namespace csr_addr {
 
 constexpr std::uint16_t kMisa      = 0x301u;
@@ -26,10 +34,15 @@ constexpr std::uint64_t kMisaRv64Imac =
     (std::uint64_t{1} << 0) |
     (std::uint64_t{1} << 2) |
     (std::uint64_t{1} << 8) |
-    (std::uint64_t{1} << 12);
+    (std::uint64_t{1} << 12) | (1u << 18) | (1u << 20); // S and U
 
 class CsrFile {
 public:
+    Mode mode = Mode::Machine;
+    // Architectural CSR numbers index the backing state. Guest accesses use read/write.
+    std::array<std::uint64_t, 4096> reg{};
+    std::uint64_t time = 0;
+    bool allowed(std::uint16_t address) const noexcept;
     void reset() noexcept;
 
     // Per RISC-V Privileged Spec, csr[11:10] == 0b11 denotes read-only CSRs.

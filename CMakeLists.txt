@@ -15,6 +15,9 @@ add_library(wuwacp_core
     src/cpu/hart.cpp
     src/devices/uart.cpp
     src/elf_loader.cpp
+    src/cpu/trap.cpp
+    src/memory/ram.cpp
+    src/direct_boot.cpp
     src/machine.cpp
     src/memory/physical_bus.cpp
 )
@@ -32,6 +35,12 @@ add_executable(wuwacp
 target_link_libraries(wuwacp
     PRIVATE wuwacp_core
 )
+
+option(WUWACP_BUILD_TESTS "Build standalone checks" ON)
+if(WUWACP_BUILD_TESTS)
+    add_executable(privilege_check tests/privilege.cpp)
+    target_link_libraries(privilege_check PRIVATE wuwacp_core)
+endif()
 
 # Unit tests
 enable_testing()

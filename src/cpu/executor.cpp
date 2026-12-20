@@ -990,7 +990,17 @@ std::optional<TrapInfo> execute_instruction(
 
         // Environment call / Breakpoint traps (PC intentionally left at faulting instruction)
         case Opcode::Ecall:
-            return TrapInfo{ExceptionCode::EnvironmentCallFromMMode, 0};
+            return TrapInfo{static_cast<ExceptionCode>(8 + static_cast<unsigned>(hart.csrs().mode)), 0};
+        case Opcode::Mret: case Opcode::Sret:
+            if (hart.return_from_trap(inst.opcode == Opcode::Mret)) return std::nullopt;
+            return TrapInfo{ExceptionCode::IllegalInstruction, inst.raw};
+        case Opcode::Wfi:
+            if (hart.csrs().mode == Mode::User || (hart.csrs().mode != Mode::Machine &&
+                (hart.csrs().reg[0x300] & status::tw))) {
+                return TrapInfo{ExceptionCode::IllegalInstruction, inst.raw};
+            }
+            hart.set_pc(next_pc);
+            return std::nullopt;
 
         case Opcode::Ebreak:
             return TrapInfo{ExceptionCode::Breakpoint, pc};

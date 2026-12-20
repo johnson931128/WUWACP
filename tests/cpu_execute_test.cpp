@@ -497,12 +497,11 @@ void test_traps_faults_and_fences() {
           "0x0000 traps with IllegalInstruction");
 
     cpu.set_pc(kRamBase + 0x10);
-    const auto unimpl_mret = cpu.step(mem);
-    check(unimpl_mret.status == StepStatus::Trap && unimpl_mret.trap &&
-          unimpl_mret.trap->cause == ExceptionCode::IllegalInstruction &&
-          cpu.pc() == kRamBase + 0x10,
-          "Unimplemented MRET traps explicitly instead of skipping");
-
+    cpu.csrs().mode = wuwacp::Mode::Supervisor;
+    const auto denied = cpu.step(mem);
+    check(denied.trap && denied.trap->cause == ExceptionCode::IllegalInstruction &&
+          cpu.pc() == kRamBase + 0x10, "MRET denied in supervisor mode");
+    cpu.csrs().mode = wuwacp::Mode::Machine;
     cpu.write_register(5, 0xCAFEBABEULL);
     cpu.write_register(6, kRamBase + 0x21);
     cpu.set_pc(kRamBase + 0x14);

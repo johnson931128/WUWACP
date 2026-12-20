@@ -61,6 +61,12 @@ Click **Assemble**, then **Step**. The built-in example changes `a0` from `0` to
 
 Try the [UART transmit example](docs/WORKBENCH.md#try-uart-transmit) or [poll for input and echo it back](docs/WORKBENCH.md#try-uart-receive).
 
+## Direct kernel development
+
+`./build/wuwacp --direct /path/to/kernel.elf --max-steps 13000000` uses the
+128 MiB single-hart supervisor platform with a generated FDT and a development
+SBI layer. This mode bypasses firmware. Budgets include trap attempts.
+
 ## Current status
 
 | Component | Status |

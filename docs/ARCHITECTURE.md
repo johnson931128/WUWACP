@@ -80,6 +80,12 @@ The polled UART receives optional preloaded bytes and sends raw bytes to stdout.
 
 ## 4. Privilege and Sv39
 
+Implemented in direct mode: enter S at the ELF entry, hart 0 in a0, FDT at
+0x87e00000 in a1, 128 MiB RAM. The top 2 MiB are excluded from ELF placement.
+M/S/U CSR checks, delegated trap entry and returns run in the CPU. The direct
+SBI adapter handles S ECALL BASE/TIME. Bare and workbench modes stop on traps.
+
+
 The machine must support M/S/U privileges, their relevant CSRs, exception/interrupt delegation, `mret`/`sret`, and `wfi`. Sv39 translation needs canonical address checks, three-level traversal, leaf/superpage rules, permissions (including SUM/MXR), and A/D handling. Validate `scause`/`stval`/`sepc` and S-mode return semantics independently.
 
 Any minimal SBI implementation provided by the **direct-boot shortcut** is a development compatibility layer and must be kept out of the real OpenSBI execution path.

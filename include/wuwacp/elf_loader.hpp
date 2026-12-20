@@ -13,6 +13,6 @@ struct ElfImage {
 
 // Static RV64 executables for the current Machine. Throws std::invalid_argument
 // on malformed or unsupported input, before any guest state is modified.
-[[nodiscard]] ElfImage load_elf(std::span<const std::uint8_t> file);
+[[nodiscard]] ElfImage load_elf(std::span<const std::uint8_t> file, bool direct = false);
 
 } // namespace wuwacp
