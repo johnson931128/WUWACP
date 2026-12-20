@@ -1,3 +1,4 @@
+#include "wuwacp/devices/timer.hpp"
 #include "wuwacp/memory/mmu.hpp"
 #include "wuwacp/memory/ram.hpp"
 #include "wuwacp/direct_boot.hpp"
@@ -14,7 +15,7 @@ struct Machine::Platform {
     const std::uint64_t entry;
     const bool direct;
     const std::size_t size;
-    std::uint64_t deadline = ~0ULL;
+    Timer timer;
     Ram ram;
     Uart uart;
     UartEndpoint endpoint;
@@ -46,7 +47,7 @@ void Machine::reset() {
     platform_->uart.reset();
     hart_.reset(platform_->entry);
     if (platform_->direct) {
-        platform_->deadline = ~0ULL;
+        platform_->timer = {};
         const auto tree = device_tree();
         for (std::size_t i = 0; i < tree.size(); ++i) {
             if (platform_->ram.write_u8(dtb_offset + i, tree[i]) != MemoryError::None)
@@ -70,13 +71,30 @@ unsigned Machine::run(unsigned budget) {
     for (unsigned attempts = 0; attempts < budget; ++attempts) {
         if (!platform_->direct && last_ && !last_->retired())
             break;
+        auto &c = hart_.csrs();
+        auto &timer = platform_->timer;
+        timer.tick(c);
+        if (platform_->direct) {
+            if (hart_.waiting && !(c.reg[0x304] & c.reg[0x344]))
+                continue;
+            if (hart_.waiting && (c.reg[0x304] & c.reg[0x344] & Timer::stip))
+                ++timer.wakeups;
+            hart_.waiting = false;
+            if (const auto code = hart_.pending_interrupt()) {
+                if (code == 5)
+                    ++timer.delivered;
+                hart_.enter_trap((1ULL << 63) | code, 0);
+                continue;
+            }
+        }
         last_ = hart_.step(mmu);
         if (last_->retired()) {
             ++retired;
         } else if (platform_->direct) {
             const auto trap = *last_->trap;
             if (trap.cause == ExceptionCode::EnvironmentCallFromSMode) {
-                direct_sbi(hart_, platform_->deadline);
+                direct_sbi(hart_, timer.deadline);
+                timer.set(c, timer.deadline);
             } else {
                 hart_.enter_trap(static_cast<std::uint64_t>(trap.cause), trap.tval);
             }
@@ -84,6 +102,9 @@ unsigned Machine::run(unsigned budget) {
     }
     return retired;
 }
+
+std::uint64_t Machine::timer_wakeups() const noexcept { return platform_->timer.wakeups; }
+std::uint64_t Machine::timer_interrupts() const noexcept { return platform_->timer.delivered; }
 
 bool Machine::enqueue_rx(std::span<const std::uint8_t> bytes) noexcept {
     return platform_->uart.enqueue_rx(bytes);

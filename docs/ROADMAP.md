@@ -121,6 +121,16 @@ Windows Release: `build/direct/mmu_check` covers superpages, access controls,
 A/D and a fault, remap and SRET retry. The Phase 3 command with 17000000
 attempts reached Sv39 and the user shell in polling mode without a disk.
 
+## Phase 5 timer evidence
+
+Windows Release: `timer_check` drove SBI TIME, WFI and a delegated STIP trap.
+Twice running direct mode with 25000000 slots and `--rx` containing
+`demo sync` plus LF completed the child and wait, with 107 timer wakeups,
+0 timer trap entries and 14482085 retired instructions each time. The guest
+scheduler masks global interrupts in its idle loop. These runs show timed
+wakeup, not CPU-bound preemption. WUWAOS kernel.elf SHA-256
+`0a99372c004932a5b27320b57d17fdf035671647933d8bb741b48c775124c1a1`.
+
 ## Next concrete work package
 
 **Phase 3 next** — start with privilege state and CSR access checks, then trap entry, delegation and return tests before the direct-boot handoff. The Phase 0 QEMU baseline and external Phase 1 ISA comparisons are still pending.

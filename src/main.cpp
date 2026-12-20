@@ -68,6 +68,7 @@ int run(int argc, char** argv) {
     const auto retired = machine.run(budget);
     if (!std::cout.flush()) throw std::runtime_error("UART output failed");
     const auto& last = machine.last_step();
+    if (direct) std::cerr << "timer_wakes=" << machine.timer_wakeups() << " timer_irqs=" << machine.timer_interrupts() << " ";
     std::cerr << "retired=" << retired << " pc=0x" << std::hex << machine.hart().pc();
     if (!direct && last && last->trap) {
         const auto& trap = *last->trap;

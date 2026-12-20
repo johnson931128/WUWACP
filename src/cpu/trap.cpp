@@ -2,7 +2,27 @@
 
 namespace wuwacp {
 
+unsigned Hart::pending_interrupt() const noexcept {
+    const auto &c = csrs();
+    const auto pending = c.reg[0x344] & c.reg[0x304];
+    if (!pending)
+        return 0;
+    const auto s = c.reg[0x300];
+    for (auto code : {11u, 3u, 7u, 9u, 1u, 5u}) {
+        const auto bit = 1u << code;
+        if (!(pending & bit))
+            continue;
+        if (c.reg[0x303] & bit) {
+            if (c.mode == Mode::User || (c.mode == Mode::Supervisor && (s & status::sie)))
+                return code;
+        } else if (c.mode != Mode::Machine || (s & status::mie))
+            return code;
+    }
+    return 0;
+}
+
 void Hart::enter_trap(std::uint64_t cause, std::uint64_t value) {
+    waiting = false;
     auto &c = csrs();
     auto &s = c.reg[0x300];
     const bool interrupt = cause >> 63;

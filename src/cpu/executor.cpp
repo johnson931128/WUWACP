@@ -1007,6 +1007,7 @@ std::optional<TrapInfo> execute_instruction(
                 (hart.csrs().reg[0x300] & status::tw))) {
                 return TrapInfo{ExceptionCode::IllegalInstruction, inst.raw};
             }
+            hart.waiting = true;
             hart.set_pc(next_pc);
             return std::nullopt;
 

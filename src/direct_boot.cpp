@@ -1,4 +1,5 @@
 #include "wuwacp/direct_boot.hpp"
+#include "wuwacp/devices/timer.hpp"
 #include "wuwacp/machine.hpp"
 #include <string_view>
 
@@ -68,7 +69,7 @@ Buffer device_tree() {
     t.begin("cpus");
     t.cells("#address-cells", {1});
     t.cells("#size-cells", {0});
-    t.cells("timebase-frequency", {10000000});
+    t.cells("timebase-frequency", {Timer::frequency});
     t.begin("cpu@0");
     t.string("device_type", "cpu");
     t.string("compatible", "riscv");

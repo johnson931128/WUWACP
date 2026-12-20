@@ -137,6 +137,13 @@ WUWAOS's current `make run-disk` and `make run` paths provide reference behavior
 
 ## 7. Virtual time and verification
 
+Direct mode advances the 10 MHz time CSR by one tick per execution slot,
+including a waiting hart. SBI TIME selects the absolute STIP deadline.
+WFI resumes on a locally enabled pending interrupt even with global delivery
+masked. Priority and delegation are evaluated before fetching instructions.
+Machine timer MMIO for real firmware is deferred to Phase 7.
+
+
 - Isolate virtual time from host wall clock. Specify how instruction execution and device events advance Guest time before building timers; allow reproducible test mode.
 - Trace architectural commits and trap state (PC, raw instruction, privilege, changed GPR/CSR, exception), with explicit opt-in.
 - Use QEMU trace/architectural results as a differential reference; compare meaningful state at chosen checkpoints, not undefined log formatting.

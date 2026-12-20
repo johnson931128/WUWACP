@@ -43,6 +43,7 @@ void Hart::reset(std::uint64_t reset_pc) noexcept {
     pc_ = reset_pc;
     reservation_address_.reset();
     csrs_.reset();
+    waiting = false;
 }
 
 std::uint64_t Hart::read_register(

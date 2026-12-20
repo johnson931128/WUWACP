@@ -27,6 +27,8 @@ public:
     Machine(const Machine&) = delete;
     Machine& operator=(const Machine&) = delete;
 
+    std::uint64_t timer_wakeups() const noexcept;
+    std::uint64_t timer_interrupts() const noexcept;
     void reset();
     // A trap stops execution until reset. Only retired instructions count.
     [[nodiscard]] unsigned run(unsigned budget);
