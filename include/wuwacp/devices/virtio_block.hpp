@@ -24,7 +24,10 @@ class VirtioBlock final : public Mmio32 {
         std::uint16_t cursor = 0;
     } q_;
     Ram &ram_;
-    std::unique_ptr<std::FILE, decltype(&std::fclose)> disk_{nullptr, &std::fclose};
+    struct CloseFile {
+        void operator()(std::FILE* file) const noexcept { std::fclose(file); }
+    };
+    std::unique_ptr<std::FILE, CloseFile> disk_;
     std::uint64_t sectors_;
     bool notify();
     unsigned request(Bytes table, unsigned head);

@@ -11,7 +11,7 @@
 
 namespace wuwacp {
 
-// Single-hart flat-image platform. The host owns the serial output sink.
+// Single-hart bare or direct-boot platform. The host owns the serial output sink.
 class Machine final {
 public:
     static constexpr std::uint64_t ram_base = 0x80000000;

@@ -8,7 +8,7 @@ MemoryResult<std::uint64_t> Mmu::translate(std::uint64_t va, AccessType type, un
     constexpr auto ppn_mask = (1ULL << 44) - 1;
     if (!width || va % width)
         return Result::failure(MemoryError::Misaligned);
-    const auto s = c_.reg[0x300], satp = c_.reg[0x180];
+    const auto s = c_.reg[csr_addr::kMstatus], satp = c_.reg[csr_addr::kSatp];
     auto mode = c_.mode;
     const bool fetch = type == AccessType::Fetch, store = type == AccessType::Store;
     if (!fetch && mode == Mode::Machine && (s & status::mprv))

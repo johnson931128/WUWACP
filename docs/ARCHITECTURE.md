@@ -14,6 +14,14 @@ The actual WUWAOS build flags and boot commands must be checked when implementat
 
 ## 2. Module boundaries
 
+Each memory or peripheral model has a dedicated implementation under
+`src/memory/` (RAM, physical bus, MMU) or `src/devices/` (UART, timer, PLIC,
+VirtIO block). The CPU uses separate hart, CSR, decoder, executor and trap
+files under `src/cpu/`. Machine owns the models and connects their interfaces.
+Host input and argument handling stay in the CLI. Manual measurement code
+lives under `tests/` and is excluded from the default build.
+
+
 | Module | Owns | Must not do |
 | --- | --- | --- |
 | Hart | GPRs, PC, current privilege, instruction step | Know WUWAOS-specific functions or filesystem format |

@@ -16,11 +16,12 @@ void CsrFile::reset() noexcept {
 bool CsrFile::allowed(std::uint16_t a) const noexcept {
     if (a >= reg.size() || ((a >> 8) & 3u) > static_cast<unsigned>(mode))
         return false;
-    if (mode != Mode::Machine && a == 0x180 && (reg[0x300] & status::tvm))
+    if (mode != Mode::Machine && a == csr_addr::kSatp && (reg[csr_addr::kMstatus] & status::tvm))
         return false;
-    if (a >= 0xc00 && a <= 0xc02 && mode != Mode::Machine) {
-        const auto bit = 1u << (a - 0xc00);
-        return (reg[0x306] & bit) && (mode != Mode::User || (reg[0x106] & bit));
+    if (a >= csr_addr::kCycle && a <= csr_addr::kInstret && mode != Mode::Machine) {
+        const auto bit = 1u << (a - csr_addr::kCycle);
+        return (reg[csr_addr::kMcounteren] & bit) &&
+               (mode != Mode::User || (reg[csr_addr::kScounteren] & bit));
     }
     return true;
 }
@@ -29,35 +30,36 @@ std::optional<std::uint64_t> CsrFile::read(std::uint16_t address) const noexcept
     if (!allowed(address))
         return std::nullopt;
     switch (address) {
-    case 0x100:
-        return (reg[0x300] & status::supervisor) | (2ULL << 32);
-    case 0x300:
+    case csr_addr::kSstatus:
+        return (reg[csr_addr::kMstatus] & status::supervisor) | (2ULL << 32);
+    case csr_addr::kMstatus:
         return reg[address] | (10ULL << 32);
-    case 0x104:
-    case 0x144:
-        return reg[address + 0x200] & reg[0x303];
-    case 0x180:
-    case 0x105:
-    case 0x106:
-    case 0x140:
-    case 0x141:
-    case 0x142:
-    case 0x143:
-    case 0x302:
-    case 0x303:
-    case 0x304:
-    case 0x305:
-    case 0x306:
-    case 0x341:
-    case 0x342:
-    case 0x343:
-    case 0x344:
+    case csr_addr::kSie:
+    case csr_addr::kSip:
+        return reg[address == csr_addr::kSie ? csr_addr::kMie : csr_addr::kMip] &
+               reg[csr_addr::kMideleg];
+    case csr_addr::kSatp:
+    case csr_addr::kStvec:
+    case csr_addr::kScounteren:
+    case csr_addr::kSscratch:
+    case csr_addr::kSepc:
+    case csr_addr::kScause:
+    case csr_addr::kStval:
+    case csr_addr::kMedeleg:
+    case csr_addr::kMideleg:
+    case csr_addr::kMie:
+    case csr_addr::kMtvec:
+    case csr_addr::kMcounteren:
+    case csr_addr::kMepc:
+    case csr_addr::kMcause:
+    case csr_addr::kMtval:
+    case csr_addr::kMip:
         return reg[address];
-    case 0xc00:
+    case csr_addr::kCycle:
         return mcycle_;
-    case 0xc01:
+    case csr_addr::kTime:
         return time;
-    case 0xc02:
+    case csr_addr::kInstret:
         return minstret_;
     case csr_addr::kMisa:
         return kMisaRv64Imac;
@@ -86,53 +88,58 @@ bool CsrFile::write(std::uint16_t address, std::uint64_t value) noexcept {
     }
 
     switch (address) {
-    case 0x100:
-        reg[0x300] = (reg[0x300] & ~status::supervisor) | (value & status::supervisor);
+    case csr_addr::kSstatus:
+        reg[csr_addr::kMstatus] =
+            (reg[csr_addr::kMstatus] & ~status::supervisor) | (value & status::supervisor);
         return true;
-    case 0x300:
+    case csr_addr::kMstatus:
         if ((value & status::mpp) == (2u << 11))
             value &= ~status::mpp;
         reg[address] = value & status::machine;
         return true;
-    case 0x104:
-        reg[0x304] = (reg[0x304] & ~reg[0x303]) | (value & reg[0x303]);
+    case csr_addr::kSie:
+        reg[csr_addr::kMie] =
+            (reg[csr_addr::kMie] & ~reg[csr_addr::kMideleg]) | (value & reg[csr_addr::kMideleg]);
         return true;
-    case 0x144:
-    case 0x344: {
-        const auto mask = address == 0x144 ? reg[0x303] & 2 : status::supervisor_irqs;
-        reg[0x344] = (reg[0x344] & ~mask) | (value & mask);
+    case csr_addr::kSip:
+    case csr_addr::kMip: {
+        const auto mask =
+            address == csr_addr::kSip ? reg[csr_addr::kMideleg] & 2 : status::supervisor_irqs;
+        reg[csr_addr::kMip] = (reg[csr_addr::kMip] & ~mask) | (value & mask);
         return true;
     }
-    case 0x180:
-        if ((value >> 60) == 0) value = 0;
-        else if ((value >> 60) != 8) return true;
+    case csr_addr::kSatp:
+        if ((value >> 60) == 0)
+            value = 0;
+        else if ((value >> 60) != 8)
+            return true;
         break;
-    case 0x302:
+    case csr_addr::kMedeleg:
         value &= 0xb3ff;
         break;
-    case 0x303:
+    case csr_addr::kMideleg:
         value &= status::supervisor_irqs;
         break;
-    case 0x304:
+    case csr_addr::kMie:
         value &= 0xaaa;
         break;
-    case 0x106:
-    case 0x306:
+    case csr_addr::kScounteren:
+    case csr_addr::kMcounteren:
         value &= 7;
         break;
-    case 0x105:
-    case 0x305:
+    case csr_addr::kStvec:
+    case csr_addr::kMtvec:
         value &= ~2ULL;
         break;
-    case 0x141:
-    case 0x341:
+    case csr_addr::kSepc:
+    case csr_addr::kMepc:
         value &= ~1ULL;
         break;
-    case 0x140:
-    case 0x142:
-    case 0x143:
-    case 0x342:
-    case 0x343:
+    case csr_addr::kSscratch:
+    case csr_addr::kScause:
+    case csr_addr::kStval:
+    case csr_addr::kMcause:
+    case csr_addr::kMtval:
         break;
     case csr_addr::kMisa:
         // WARL: ISA extensions are fixed to RV64IMAC in Phase 1.

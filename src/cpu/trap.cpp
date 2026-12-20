@@ -4,15 +4,15 @@ namespace wuwacp {
 
 unsigned Hart::pending_interrupt() const noexcept {
     const auto &c = csrs();
-    const auto pending = c.reg[0x344] & c.reg[0x304];
+    const auto pending = c.reg[csr_addr::kMip] & c.reg[csr_addr::kMie];
     if (!pending)
         return 0;
-    const auto s = c.reg[0x300];
+    const auto s = c.reg[csr_addr::kMstatus];
     for (auto code : {11u, 3u, 7u, 9u, 1u, 5u}) {
         const auto bit = 1u << code;
         if (!(pending & bit))
             continue;
-        if (c.reg[0x303] & bit) {
+        if (c.reg[csr_addr::kMideleg] & bit) {
             if (c.mode == Mode::User || (c.mode == Mode::Supervisor && (s & status::sie)))
                 return code;
         } else if (c.mode != Mode::Machine || (s & status::mie))
@@ -24,15 +24,15 @@ unsigned Hart::pending_interrupt() const noexcept {
 void Hart::enter_trap(std::uint64_t cause, std::uint64_t value) {
     waiting = false;
     auto &c = csrs();
-    auto &s = c.reg[0x300];
+    auto &s = c.reg[csr_addr::kMstatus];
     const bool interrupt = cause >> 63;
     const auto code = cause & ~(1ULL << 63);
-    const bool delegated =
-        c.mode != Mode::Machine && code < 64 && ((c.reg[interrupt ? 0x303 : 0x302] >> code) & 1);
-    const unsigned bank = delegated ? 0x100 : 0x300;
-    c.reg[bank + 0x41] = pc() & ~1ULL;
-    c.reg[bank + 0x42] = cause;
-    c.reg[bank + 0x43] = value;
+    const bool delegated = c.mode != Mode::Machine && code < 64 &&
+                           ((c.reg[interrupt ? csr_addr::kMideleg : csr_addr::kMedeleg] >> code) & 1);
+
+    c.reg[delegated ? csr_addr::kSepc : csr_addr::kMepc] = pc() & ~1ULL;
+    c.reg[delegated ? csr_addr::kScause : csr_addr::kMcause] = cause;
+    c.reg[delegated ? csr_addr::kStval : csr_addr::kMtval] = value;
     if (delegated) {
         s = (s & ~(status::spie | status::sie | status::spp)) | ((s & status::sie) << 4) |
             (c.mode == Mode::Supervisor ? status::spp : 0);
@@ -42,14 +42,14 @@ void Hart::enter_trap(std::uint64_t cause, std::uint64_t value) {
             (static_cast<unsigned>(c.mode) << 11);
         c.mode = Mode::Machine;
     }
-    const auto vector = c.reg[bank + 5];
+    const auto vector = c.reg[delegated ? csr_addr::kStvec : csr_addr::kMtvec];
     set_pc((vector & ~3ULL) + (interrupt && (vector & 1) ? 4 * code : 0));
     clear_reservation();
 }
 
 bool Hart::return_from_trap(bool machine) {
     auto &c = csrs();
-    auto &s = c.reg[0x300];
+    auto &s = c.reg[csr_addr::kMstatus];
     if (machine) {
         if (c.mode != Mode::Machine)
             return false;
@@ -63,7 +63,7 @@ bool Hart::return_from_trap(bool machine) {
     }
     if (c.mode != Mode::Machine)
         s &= ~status::mprv;
-    set_pc(c.reg[machine ? 0x341 : 0x141]);
+    set_pc(c.reg[machine ? csr_addr::kMepc : csr_addr::kSepc]);
     clear_reservation();
     return true;
 }

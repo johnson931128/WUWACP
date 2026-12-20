@@ -17,6 +17,31 @@ constexpr unsigned supervisor_irqs = 0x222;
 }
 namespace csr_addr {
 
+// RISC-V privileged architecture, supervisor and machine CSR maps.
+constexpr std::uint16_t kSstatus = 0x100u;
+constexpr std::uint16_t kSie = 0x104u;
+constexpr std::uint16_t kStvec = 0x105u;
+constexpr std::uint16_t kScounteren = 0x106u;
+constexpr std::uint16_t kSscratch = 0x140u;
+constexpr std::uint16_t kSepc = 0x141u;
+constexpr std::uint16_t kScause = 0x142u;
+constexpr std::uint16_t kStval = 0x143u;
+constexpr std::uint16_t kSip = 0x144u;
+constexpr std::uint16_t kSatp = 0x180u;
+constexpr std::uint16_t kMstatus = 0x300u;
+constexpr std::uint16_t kMedeleg = 0x302u;
+constexpr std::uint16_t kMideleg = 0x303u;
+constexpr std::uint16_t kMie = 0x304u;
+constexpr std::uint16_t kMtvec = 0x305u;
+constexpr std::uint16_t kMcounteren = 0x306u;
+constexpr std::uint16_t kMepc = 0x341u;
+constexpr std::uint16_t kMcause = 0x342u;
+constexpr std::uint16_t kMtval = 0x343u;
+constexpr std::uint16_t kMip = 0x344u;
+constexpr std::uint16_t kCycle = 0xc00u;
+constexpr std::uint16_t kTime = 0xc01u;
+constexpr std::uint16_t kInstret = 0xc02u;
+
 constexpr std::uint16_t kMisa      = 0x301u;
 constexpr std::uint16_t kMscratch  = 0x340u;
 constexpr std::uint16_t kMcycle    = 0xB00u;
@@ -28,7 +53,7 @@ constexpr std::uint16_t kMhartid   = 0xF14u;
 
 } // namespace csr_addr
 
-// MISA value for RV64IMAC: MXL=2 (64-bit) in bits[63:62], plus A(0), C(2), I(8), M(12).
+// RV64IMAC with supervisor and user modes.
 constexpr std::uint64_t kMisaRv64Imac =
     (std::uint64_t{2} << 62) |
     (std::uint64_t{1} << 0) |

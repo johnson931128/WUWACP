@@ -74,9 +74,9 @@ void Machine::reset() {
         hart_.write_register(11, ram_base + dtb_offset);
         auto &c = hart_.csrs();
         c.mode = Mode::Supervisor;
-        c.reg[0x302] = 0xb1ff; // Exception delegation, excluding S-mode ECALL.
-        c.reg[0x303] = status::supervisor_irqs;
-        c.reg[0x306] = 7;
+        c.reg[csr_addr::kMedeleg] = 0xb1ff; // Exception delegation, excluding S-mode ECALL.
+        c.reg[csr_addr::kMideleg] = status::supervisor_irqs;
+        c.reg[csr_addr::kMcounteren] = 7;
     } else {
         hart_.write_register(2, ram_base + ram_size);
     }
@@ -98,12 +98,12 @@ unsigned Machine::run(unsigned budget) {
             plic.line(1, platform_->block && platform_->block->interrupt());
             constexpr auto seip = 1ULL << 9;
             if (plic.asserted())
-                c.reg[0x344] |= seip;
+                c.reg[csr_addr::kMip] |= seip;
             else
-                c.reg[0x344] &= ~seip;
-            if (hart_.waiting && !(c.reg[0x304] & c.reg[0x344]))
+                c.reg[csr_addr::kMip] &= ~seip;
+            if (hart_.waiting && !(c.reg[csr_addr::kMie] & c.reg[csr_addr::kMip]))
                 continue;
-            if (hart_.waiting && (c.reg[0x304] & c.reg[0x344] & Timer::stip))
+            if (hart_.waiting && (c.reg[csr_addr::kMie] & c.reg[csr_addr::kMip] & Timer::stip))
                 ++timer.wakeups;
             hart_.waiting = false;
             if (const auto code = hart_.pending_interrupt()) {

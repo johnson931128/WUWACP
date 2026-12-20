@@ -996,7 +996,7 @@ std::optional<TrapInfo> execute_instruction(
             return TrapInfo{ExceptionCode::IllegalInstruction, inst.raw};
         case Opcode::SfenceVma:
             if (hart.csrs().mode == Mode::User || (hart.csrs().mode == Mode::Supervisor &&
-                (hart.csrs().reg[0x300] & status::tvm))) {
+                (hart.csrs().reg[csr_addr::kMstatus] & status::tvm))) {
                 return TrapInfo{ExceptionCode::IllegalInstruction, inst.raw};
             }
             // No TLB: every reference already walks the current page tables.
@@ -1004,7 +1004,7 @@ std::optional<TrapInfo> execute_instruction(
             return std::nullopt;
         case Opcode::Wfi:
             if (hart.csrs().mode == Mode::User || (hart.csrs().mode != Mode::Machine &&
-                (hart.csrs().reg[0x300] & status::tw))) {
+                (hart.csrs().reg[csr_addr::kMstatus] & status::tw))) {
                 return TrapInfo{ExceptionCode::IllegalInstruction, inst.raw};
             }
             hart.waiting = true;
@@ -1014,7 +1014,7 @@ std::optional<TrapInfo> execute_instruction(
         case Opcode::Ebreak:
             return TrapInfo{ExceptionCode::Breakpoint, pc};
 
-        // Unimplemented extensions (M, A, Zicsr, Privileged) explicitly trap rather than silently skip
+        // Unsupported instructions trap at the original PC.
         default:
             return TrapInfo{ExceptionCode::IllegalInstruction, inst.raw};
     }
