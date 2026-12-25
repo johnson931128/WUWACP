@@ -1,4 +1,4 @@
-foreach(device IN ITEMS cpu csr privilege ram bus uart mmu timer plic block machine)
+foreach(device IN ITEMS cpu csr privilege ram bus uart mmu timer plic block machine pmp clint rom)
     add_executable(bench_${device} runner.cpp ${device}.cpp)
     target_compile_definitions(bench_${device} PRIVATE DEVICE="${device}")
     target_link_libraries(bench_${device} PRIVATE wuwacp_core)

@@ -17,6 +17,18 @@ constexpr std::uint8_t transmitter_empty = 1U << 6;
 Uart::Uart(Sink sink) : sink_(std::move(sink)) {}
 
 std::optional<std::uint8_t> Uart::read(std::uint64_t offset) noexcept {
+    if ((lcr_ & 128) && offset < 2)
+        return divisor_[offset];
+    if (offset == 2)
+        return interrupt() ? 4 : 1;
+    if (offset == 3)
+        return lcr_;
+    if (offset == 4)
+        return mcr_;
+    if (offset == 6)
+        return 0;
+    if (offset == 7)
+        return scratch_;
     if (offset == 1)
         return rx_enabled_;
     if (offset == line_status) {
@@ -36,6 +48,27 @@ std::optional<std::uint8_t> Uart::read(std::uint64_t offset) noexcept {
 }
 
 bool Uart::write(std::uint64_t offset, std::uint8_t value) {
+    if ((lcr_ & 128) && offset < 2) {
+        divisor_[offset] = value;
+        return true;
+    }
+    if (offset == 2) {
+        if (value & 2)
+            rx_head_ = rx_size_ = 0;
+        return true;
+    }
+    if (offset == 3) {
+        lcr_ = value;
+        return true;
+    }
+    if (offset == 4) {
+        mcr_ = value;
+        return true;
+    }
+    if (offset == 7) {
+        scratch_ = value;
+        return true;
+    }
     if (offset == 1) {
         rx_enabled_ = value & 1;
         return true;
@@ -61,6 +94,8 @@ bool Uart::enqueue_rx(std::span<const std::uint8_t> bytes) noexcept {
 std::size_t Uart::rx_pending() const noexcept { return rx_size_; }
 
 void Uart::reset() noexcept {
+    divisor_ = {};
+    lcr_ = mcr_ = scratch_ = 0;
     rx_enabled_ = false;
     rx_head_ = 0;
     rx_size_ = 0;

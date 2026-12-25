@@ -22,6 +22,10 @@ add_library(wuwacp_core
     src/devices/timer.cpp
     src/devices/plic.cpp
     src/devices/virtio_block.cpp
+    src/cpu/pmp.cpp
+    src/devices/clint.cpp
+    src/memory/rom.cpp
+    src/device_tree.cpp
     src/machine.cpp
     src/memory/physical_bus.cpp
 )

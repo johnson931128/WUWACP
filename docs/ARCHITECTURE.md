@@ -108,12 +108,12 @@ The target is the portion of QEMU `virt` needed by WUWAOS, not an invented board
 
 | Guest physical address | Intended model |
 | --- | --- |
-| `0x00001000` | Reset ROM (later firmware boot) |
+| `0x00001000` | 4 KiB reset ROM in firmware mode |
 | `0x02000000` | CLINT/timer-related platform devices |
 | `0x0C000000` | PLIC |
 | `0x10000000` | 16550-compatible UART |
 | `0x10001000` | VirtIO MMIO slots (beginning of region) |
-| `0x20000000` | Flash region (later firmware boot) |
+| `0x20000000` | 32 MiB read-only boot flash in firmware mode |
 | `0x80000000` | RAM, target 128 MiB |
 | `0x80200000` | WUWAOS kernel entry **inside RAM**, not a separate device |
 
@@ -143,7 +143,7 @@ primitive. Reset clears transport state and preserves the backing image.
 
 This path deliberately skips executing real M-mode firmware. It must be labeled **direct boot**, not fully validated OpenSBI emulation.
 
-### Target: firmware and disk boot
+### Implemented: firmware and disk boot
 
 1. Reset the Hart in M-mode and execute boot ROM.
 2. Run **real OpenSBI** with correct M-mode devices, PMP and trap behavior.
@@ -151,7 +151,19 @@ This path deliberately skips executing real M-mode firmware. It must be labeled 
 4. Expose the WUFS disk over VirtIO MMIO; bootloader loads `/boot/kernel.elf`.
 5. Enter WUWAOS and verify shell, timer, page faults and block I/O.
 
-WUWAOS's current `make run-disk` and `make run` paths provide reference behavior; they are not evidence WUWACP supports either path yet.
+The raw generic firmware starts at 0x80000000. Six RV64 instructions set a0
+to mhartid, a1 to the FDT address (0x87e00000), a2 to the ROM's
+[fw_dynamic_info v2](https://github.com/riscv-software-src/opensbi/blob/v1.3/include/sbi/fw_dynamic.h)
+and jump to firmware. The next stage is the supervisor flash entry at
+0x20000000. Only direct mode can call the host SBI adapter. Firmware mode
+routes supervisor ECALL through the guest trap machinery.
+
+The firmware hart implements 16 four-byte-granularity PMP entries with
+TOR, NA4, NAPOT, priority and lock semantics. PMP checks cover translated
+accesses and implicit page-table reads and A/D writes. The block transport
+is at slot 0. Seven additional empty MMIO slots return device ID zero so the
+flash loader can enumerate the bus. The flash is an immutable memory window
+without write/erase commands. See [verification details](FIRMWARE.md).
 
 ## 7. Virtual time and verification
 
@@ -159,7 +171,11 @@ Direct mode advances the 10 MHz time CSR by one tick per execution slot,
 including a waiting hart. SBI TIME selects the absolute STIP deadline.
 WFI resumes on a locally enabled pending interrupt even with global delivery
 masked. Priority and delegation are evaluated before fetching instructions.
-Machine timer MMIO for real firmware is deferred to Phase 7.
+In firmware mode a 10 MHz CLINT provides MSIP, mtimecmp and mtime at offsets
+0, 0x4000 and 0xbff8. MTIP follows the unsigned deadline comparison.
+OpenSBI programs the comparator and handles M-mode timer traps. The direct
+mode deadline handler is disabled. Both models advance on execution slots,
+including WFI idle slots.
 
 
 - Isolate virtual time from host wall clock. Specify how instruction execution and device events advance Guest time before building timers; allow reproducible test mode.

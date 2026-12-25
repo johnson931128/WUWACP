@@ -17,6 +17,9 @@ arguments return 2. Use repeated runs for short checks. Times depend on the host
 
 | Target | Exercise |
 | --- | --- |
+| bench_rom | Six reset instructions, firmware ABI and write rejection |
+| bench_pmp | CSR privilege, lock, priority, range and page-walk access |
+| bench_clint | 32/64-bit clock accesses, timer and software pending bits |
 | bench_cpu | RV64 add and branch loop, 100000 instructions per run |
 | bench_csr | CSR instructions, read-only fault and retirement |
 | bench_privilege | Direct CSR, exception delegation, xRET and SBI calls |
@@ -47,6 +50,12 @@ The script builds a small user ELF, installs it into a fresh temporary WUFS3
 disk and measures a bounded 150 million slot run including boot and idle time.
 It checks preemption, exit status, the guest scheduler and block diagnostics.
 It does not edit WUWAOS sources or existing disks.
+
+## Firmware mode
+
+The [firmware guide](../docs/FIRMWARE.md) describes the individually selectable
+`firmware.py` boot and missing-kernel exercises. Pass `--firmware PATH` to
+`timeslice.py` to test preemption through real OpenSBI and the flash loader.
 
 ## Existing focused tools
 

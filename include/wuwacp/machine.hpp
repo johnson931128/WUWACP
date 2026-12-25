@@ -11,7 +11,8 @@
 
 namespace wuwacp {
 
-// Single-hart bare or direct-boot platform. The host owns the serial output sink.
+enum class BootMode { Bare, Direct, Firmware };
+// Single-hart platform. The host owns the serial output sink.
 class Machine final {
 public:
     static constexpr std::uint64_t ram_base = 0x80000000;
@@ -23,11 +24,13 @@ public:
 
     // Reject oversized images and odd or out-of-RAM entries with std::invalid_argument.
     explicit Machine(std::vector<std::uint8_t> image, Uart::Sink sink = {},
-                     std::uint64_t entry = ram_base, bool direct = false, const std::string& disk = {});
+                     std::uint64_t entry = ram_base, BootMode mode = BootMode::Bare,
+                     const std::string& disk = {}, std::vector<std::uint8_t> flash = {});
     ~Machine();
     Machine(const Machine&) = delete;
     Machine& operator=(const Machine&) = delete;
 
+    std::uint64_t machine_timer_interrupts() const noexcept;
     std::uint64_t timer_wakeups() const noexcept;
     std::uint64_t timer_interrupts() const noexcept;
     void reset();

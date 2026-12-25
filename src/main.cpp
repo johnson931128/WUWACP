@@ -1,9 +1,11 @@
 #include "wuwacp/elf_loader.hpp"
 #include "wuwacp/machine.hpp"
+#include "wuwacp/memory/rom.hpp"
 
 #include <algorithm>
 #include <charconv>
 #include <fstream>
+#include <filesystem>
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
@@ -27,18 +29,18 @@ namespace {
 
 constexpr std::streamoff file_limit = 16 * 1024 * 1024;
 
-wuwacp::ElfImage read_program(const char *path, bool direct) {
+std::vector<std::uint8_t> read_file(const char *path, std::streamoff limit) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file)
-        throw std::runtime_error("Cannot open ELF file");
+        throw std::runtime_error("Cannot open image");
     const auto size = static_cast<std::streamoff>(file.tellg());
-    if (size <= 0 || size > file_limit)
-        throw std::runtime_error("Expected ELF file up to 16 MiB");
+    if (size <= 0 || size > limit)
+        throw std::runtime_error("Image empty or exceeds size limit");
     std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
     if (!file.seekg(0).read(reinterpret_cast<char *>(bytes.data()), size)) {
-        throw std::runtime_error("Cannot read ELF file");
+        throw std::runtime_error("Cannot read image");
     }
-    return wuwacp::load_elf(bytes, direct);
+    return bytes;
 }
 
 // Poll host input between bounded execution batches. No host thread touches the hart.
@@ -93,22 +95,27 @@ class Console {
 
 int run(int argc, char **argv) {
     const bool direct = argc > 1 && std::string_view(argv[1]) == "--direct";
-    if (direct) {
+    const bool firmware = argc > 1 && std::string_view(argv[1]) == "--firmware";
+    const bool system = direct || firmware;
+    if (system) {
         ++argv;
         --argc;
     }
-    const bool interactive = direct && argc > 1 && std::string_view(argv[1]) == "--console";
+    const bool interactive = system && argc > 1 && std::string_view(argv[1]) == "--console";
     if (interactive) {
         ++argv;
         --argc;
     }
     bool unlimited = interactive;
-    unsigned budget = direct ? 100000000 : 1000000;
+    unsigned budget = firmware ? 200000000 : direct ? 100000000 : 1000000;
     std::string_view input;
     std::string disk;
+    const char *flash = nullptr;
     if (argc < 2 || argc % 2 != 0) {
-        throw std::invalid_argument("Usage: wuwacp [--direct [--console]] PROGRAM.elf [--disk IMAGE] "
-                                    "[--max-steps N] [--rx TEXT]");
+        throw std::invalid_argument(
+            "Usage: wuwacp [--direct [--console]] PROGRAM.elf [--disk IMAGE] or wuwacp --firmware "
+            "[--console] FW_DYNAMIC.bin --flash IMAGE --disk IMAGE "
+            "[--max-steps N] [--rx TEXT]");
     }
     for (int i = 2; i < argc; i += 2) {
         const std::string_view option(argv[i]);
@@ -120,7 +127,9 @@ int run(int argc, char **argv) {
             if (parsed.ec != std::errc{} || parsed.ptr != end || !budget) {
                 throw std::invalid_argument("Invalid instruction budget");
             }
-        } else if (direct && option == "--disk") {
+        } else if (firmware && option == "--flash") {
+            flash = argv[i + 1];
+        } else if (system && option == "--disk") {
             disk = value;
         } else if (option == "--rx") {
             input = value;
@@ -129,7 +138,17 @@ int run(int argc, char **argv) {
         }
     }
 
-    auto program = read_program(argv[1], direct);
+    if (firmware && (!flash || disk.empty()))
+        throw std::invalid_argument("Expected --flash IMAGE and --disk IMAGE");
+    if (firmware &&
+        (std::filesystem::equivalent(disk, flash) || std::filesystem::equivalent(disk, argv[1])))
+        throw std::invalid_argument("Writable disk must be distinct from firmware and flash");
+    const auto mode = firmware ? wuwacp::BootMode::Firmware
+                      : direct ? wuwacp::BootMode::Direct
+                               : wuwacp::BootMode::Bare;
+    auto program = firmware
+                       ? wuwacp::ElfImage{read_file(argv[1], 2 * 1024 * 1024), wuwacp::Machine::ram_base}
+                       : wuwacp::load_elf(read_file(argv[1], file_limit), direct);
 #ifdef _WIN32
     // Preserve guest bytes even when stdout is redirected.
     if (_setmode(_fileno(stdout), _O_BINARY) == -1)
@@ -137,14 +156,17 @@ int run(int argc, char **argv) {
 #endif
     wuwacp::Machine machine(
         std::move(program.ram), [](std::uint8_t byte) { std::cout.put(static_cast<char>(byte)); },
-        program.entry, direct, disk);
-    if (!direct &&
+        program.entry, mode, disk,
+        flash ? read_file(flash, wuwacp::Rom::flash_size) : std::vector<std::uint8_t>{});
+    if (!system &&
         !machine.enqueue_rx({reinterpret_cast<const std::uint8_t *>(input.data()), input.size()})) {
         throw std::invalid_argument("UART input exceeds FIFO capacity");
     }
 
     std::uint64_t retired = 0;
     Console console(interactive);
+    // Let the firmware finish its 16550 FIFO reset before preloading scripted input.
+    bool rx_ready = !firmware;
     while (unlimited || budget) {
         if (interactive && input.empty()) {
             std::cout.flush();
@@ -159,12 +181,13 @@ int run(int argc, char **argv) {
                     throw std::logic_error("Unexpected full FIFO");
             }
         }
-        if (direct && !input.empty()) {
+        if (!rx_ready && machine.hart().csrs().mode != wuwacp::Mode::Machine) rx_ready=true;
+        if (system && !input.empty() && rx_ready) {
             auto n = std::min(input.size(), wuwacp::Uart::receive_capacity - machine.rx_pending());
             if (machine.enqueue_rx({reinterpret_cast<const std::uint8_t *>(input.data()), n}))
                 input.remove_prefix(n);
         }
-        auto count = unlimited ? 4096u : direct ? std::min(4096u, budget) : budget;
+        auto count = unlimited ? 4096u : system ? std::min(4096u, budget) : budget;
         retired += machine.run(count);
         if (!unlimited)
             budget -= count;
@@ -172,11 +195,13 @@ int run(int argc, char **argv) {
     if (!std::cout.flush())
         throw std::runtime_error("UART output failed");
     const auto &last = machine.last_step();
-    if (direct)
+    if (firmware)
+        std::cerr << "machine_timer_irqs=" << machine.machine_timer_interrupts() << " ";
+    if (system)
         std::cerr << "timer_wakes=" << machine.timer_wakeups()
                   << " timer_irqs=" << machine.timer_interrupts() << " ";
     std::cerr << "retired=" << retired << " pc=0x" << std::hex << machine.hart().pc();
-    if (!direct && last && last->trap) {
+    if (!system && last && last->trap) {
         const auto &trap = *last->trap;
         std::cerr << " trap=" << wuwacp::exception_name(trap.cause) << " tval=0x" << trap.tval << '\n';
         return trap.cause == wuwacp::ExceptionCode::Breakpoint ? 0 : 1;

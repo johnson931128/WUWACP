@@ -29,9 +29,9 @@ class Mmio32 : public MemoryInterface {
         return MemoryResult<std::uint16_t>::failure(MemoryError::AccessFault);
     }
     MemoryError write_u16(std::uint64_t, std::uint16_t) final { return MemoryError::AccessFault; }
-    MemoryResult<std::uint64_t> read_u64(std::uint64_t, AccessType) final {
+    MemoryResult<std::uint64_t> read_u64(std::uint64_t, AccessType) override {
         return MemoryResult<std::uint64_t>::failure(MemoryError::AccessFault);
     }
-    MemoryError write_u64(std::uint64_t, std::uint64_t) final { return MemoryError::AccessFault; }
+    MemoryError write_u64(std::uint64_t, std::uint64_t) override { return MemoryError::AccessFault; }
 };
 } // namespace wuwacp

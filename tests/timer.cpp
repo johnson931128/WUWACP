@@ -43,7 +43,7 @@ int exercise(std::uint64_t &retired) {
         for (int i = 0; i < 4; ++i)
             image.push_back(static_cast<std::uint8_t>(insn >> (8 * i)));
     }
-    Machine m(image, {}, Machine::ram_base, true);
+    Machine m(image, {}, Machine::ram_base, BootMode::Direct);
     retired = m.run(15);
     if (retired != 7 || m.timer_wakeups() != 1 || m.timer_interrupts() != 1 ||
         m.hart().csrs().reg[0x141] != Machine::ram_base + 32 ||

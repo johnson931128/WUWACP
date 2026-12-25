@@ -29,6 +29,8 @@ public:
     void reset() noexcept;
 
 private:
+    std::array<std::uint8_t,2> divisor_{};
+    std::uint8_t lcr_=0,mcr_=0,scratch_=0;
     bool rx_enabled_ = false;
     Sink sink_;
     std::array<std::uint8_t, receive_capacity> receive_{};

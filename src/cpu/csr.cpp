@@ -4,6 +4,7 @@ namespace wuwacp {
 
 void CsrFile::reset() noexcept {
     mode = Mode::Machine;
+    pmp = {};
     reg.fill(0);
     time = 0;
     mscratch_ = 0;
@@ -29,6 +30,7 @@ bool CsrFile::allowed(std::uint16_t a) const noexcept {
 std::optional<std::uint64_t> CsrFile::read(std::uint16_t address) const noexcept {
     if (!allowed(address))
         return std::nullopt;
+    if (pmp.implements(address)) return pmp.read(address);
     switch (address) {
     case csr_addr::kSstatus:
         return (reg[csr_addr::kMstatus] & status::supervisor) | (2ULL << 32);
@@ -87,6 +89,10 @@ bool CsrFile::write(std::uint16_t address, std::uint64_t value) noexcept {
         return false;
     }
 
+    if (pmp.implements(address)) {
+        pmp.write(address, value);
+        return true;
+    }
     switch (address) {
     case csr_addr::kSstatus:
         reg[csr_addr::kMstatus] =

@@ -12,6 +12,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("emulator", type=Path)
     parser.add_argument("wuwaos", type=Path)
+    parser.add_argument("--firmware", type=Path, help="use OpenSBI fw_dynamic and the WUWAOS flash loader")
     args = parser.parse_args()
     root = args.wuwaos.resolve()
     source = Path(__file__).parent / "fixtures" / "timeslice.S"
@@ -27,9 +28,11 @@ def main():
             sys.executable, root / "tools/make_disk.py", "--image", disk, "--wufs3",
             "--kernel", root / "build/kernel-disk.elf", "--install", app, "/bin/timeslice",
         ], check=True)
+        boot = (["--firmware", args.firmware, "--flash", root / "build/boot-flash.img"]
+                if args.firmware else ["--direct", root / "build/kernel.elf"])
         start = perf_counter_ns()
         result = subprocess.run([
-            args.emulator.resolve(), "--direct", root / "build/kernel.elf",
+            args.emulator.resolve(), *boot,
             "--disk", disk, "--max-steps", "150000000", "--rx", "run /bin/timeslice\nps\n",
         ], capture_output=True, timeout=120)
         elapsed = perf_counter_ns() - start
@@ -43,6 +46,9 @@ def main():
           and re.search(rb"\[wait\] collected PID=\d+ status=37\b", output)
           and b"io_errors=0 protocol_errors=0" in output
           and output.rstrip().endswith(b"wuwaos/>"))
+    if args.firmware:
+        ok = (ok and b"OpenSBI v" in output and b"boot: entering kernel" in output
+              and int(stats.get(b"machine_timer_irqs", 0)) >= interrupts)
     print("timeslice", "PASS" if ok else "FAIL", f"elapsed_ns={elapsed}",
           f"guest_retired={retired}", f"timer_irqs={interrupts}")
     if not ok:

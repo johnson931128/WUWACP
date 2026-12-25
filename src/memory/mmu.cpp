@@ -14,13 +14,15 @@ MemoryResult<std::uint64_t> Mmu::translate(std::uint64_t va, AccessType type, un
     if (!fetch && mode == Mode::Machine && (s & status::mprv))
         mode = static_cast<Mode>((s & status::mpp) >> 11);
     if (mode == Mode::Machine || !(satp >> 60))
-        return Result::success(va);
+        return c_.pmp.permits(va, width, type, mode == Mode::Machine) ? Result::success(va) : access;
     if ((va >> 38) != 0 && (va >> 38) != ((1ULL << 26) - 1))
         return page;
     auto table = (satp & ppn_mask) << 12;
     for (int level = 2; level >= 0; --level) {
         const auto shift = 12 + level * 9;
         const auto slot = table + 8 * ((va >> shift) & 511);
+        if (!c_.pmp.permits(slot, 8, AccessType::Load, false))
+            return access;
         const auto read = bus_.read_u64(slot, AccessType::Load);
         if (!read.ok())
             return access;
@@ -45,9 +47,11 @@ MemoryResult<std::uint64_t> Mmu::translate(std::uint64_t va, AccessType type, un
             return page;
         // Single hart, synchronous bus: no interleaving during the PTE update.
         const auto updated = pte | A | (store ? D : 0);
-        if (updated != pte && bus_.write_u64(slot, updated) != MemoryError::None)
+        if (updated != pte && (!c_.pmp.permits(slot, 8, AccessType::Store, false) ||
+                               bus_.write_u64(slot, updated) != MemoryError::None))
             return access;
-        return Result::success(table | (va & mask));
+        const auto pa = table | (va & mask);
+        return c_.pmp.permits(pa, width, type, false) ? Result::success(pa) : access;
     }
     return page;
 }

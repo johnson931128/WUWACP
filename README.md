@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>A from-scratch RV64 emulator built in C++20</strong><br>
-  Step through RISC-V assembly today. Work toward booting WUWAOS on a QEMU virt-compatible machine.
+  Step through RISC-V assembly or boot WUWAOS from disk with OpenSBI.
 </p>
 
 <p align="center">
@@ -16,9 +16,9 @@
   <a href="docs/ROADMAP.md">Roadmap</a>
 </p>
 
-**WUWACP (WUWA Computing Platform)** models the architectural behavior of a RISC-V computer, not the timing of a specific processor. The same CPU core powers the desktop assembly workbench and will be used in the planned full-system emulator.
+**WUWACP (WUWA Computing Platform)** models the architectural behavior of a RISC-V computer, not the timing of a specific processor. The same CPU core powers the desktop assembly workbench and the full-system emulator.
 
-WUWACP 是從零實作的 RISC-V 64 位元模擬器。現在可以在桌面工作臺單步跑組語、看暫存器和記憶體；長期目標是不修改核心就能啟動 [WUWAOS](https://github.com/johnson931128/WUWAOS)。
+WUWACP 是從零實作的 RISC-V 64 位元模擬器。現在可以在桌面工作臺單步跑組語、看暫存器和記憶體；也可以透過 OpenSBI 與磁碟啟動 [WUWAOS](https://github.com/johnson931128/WUWAOS)。
 
 ## Quick start
 
@@ -61,13 +61,30 @@ Click **Assemble**, then **Step**. The built-in example changes `a0` from `0` to
 
 Try the [UART transmit example](docs/WORKBENCH.md#try-uart-transmit) or [poll for input and echo it back](docs/WORKBENCH.md#try-uart-receive).
 
+## Boot WUWAOS from disk
+
+The firmware path takes three external files. Use the generic RV64 OpenSBI
+`fw_dynamic.bin`, a 32 MiB WUWAOS flash image and a **writable copy** of a
+WUFS disk containing `/boot/kernel.elf`. The firmware and flash files are
+read-only. Guest disk writes persist. On Linux with the verified Ubuntu layout:
+
+```sh
+cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/release --target wuwacp
+./build/release/wuwacp --firmware --console /usr/share/qemu/opensbi-riscv64-generic-fw_dynamic.bin --flash ../WUWAOS/build/boot-flash.img --disk build/p7/boot.img
+```
+
+Use Ctrl+] to leave the console. See the [firmware boot guide](docs/FIRMWARE.md)
+for creating a new disk, running on Windows and reproducing the QEMU comparison.
+The normal boot command does not launch QEMU.
+
 ## Direct kernel development
 
 `./build/wuwacp --direct /path/to/kernel.elf --max-steps 13000000` uses the
 128 MiB single-hart supervisor platform with a generated FDT and a development
 SBI layer. This mode bypasses firmware. Budgets include trap attempts.
 
-### Interactive WUWAOS shell
+### Direct-mode shell
 
 Use a **disposable copy** of a WUFS disk. The guest can change the supplied
 raw image in place. The kernel is loaded separately from the disk.
@@ -88,9 +105,10 @@ ticks. A bounded direct run ends with exit code 3. No OpenSBI image is executed.
 | RV64 CPU | Single-hart interpreter with RV64IMAC, Zicsr, Zifencei, and privileged CSRs. |
 | Machine | The [core API](include/wuwacp/machine.hpp) runs flat images with one hart, a physical bus and 1 MiB RAM, or a 128 MiB direct platform. It supports bounded execution, trap inspection and reset. |
 | Assembly workbench | Available. Runs local source through the interpreter and a shared physical bus that routes to RAM or polled UART TX/RX, with step, run, reset, and guest trap reporting. |
-| Bare-metal CLI | Static RV64 ELF loading and UART Hello World verified. Direct WUWAOS shell verified separately. Firmware boot remains planned. |
+| Bare-metal CLI | Static RV64 ELF loading and UART Hello World verified. Direct WUWAOS shell verified separately. |
+| Firmware CLI | Reset ROM, OpenSBI v1.3, flash loader and WUFS kernel boot to an interactive shell on one hart. |
 
-## Architecture and next milestone
+## Architecture
 
 ```text
 Available:  RV64 source → GNU RISC-V binutils → workbench → Machine
@@ -100,7 +118,7 @@ Available:  guest ELF → wuwacp CLI → ELF loader → Machine → Hart → Bus
 ```
 
 Direct boot includes M/S/U state, trap routing, Sv39, virtual time, UART,
-PLIC and one VirtIO block device. Phase 7 targets real OpenSBI firmware boot.
+PLIC and one VirtIO block device. Firmware mode adds reset ROM, PMP, CLINT and read-only boot flash.
 See the [architecture contract](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md).
 
 ## Manual hardware checks

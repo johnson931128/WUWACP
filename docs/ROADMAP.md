@@ -1,6 +1,6 @@
 # WUWACP — Implementation Roadmap
 
-> **Current:** Phase 3–6 direct-boot gates passed on a single hart. See the
+> **Current:** Phase 3–6 direct-boot gates and the Phase 7 firmware gate passed on a single hart. See the
 > phase evidence below. The dated entries and matrix are historical snapshots.
 
 > **Status as of 2026-12-07:** Phase 0 build/test harness and Phase 1 (`rv64imac_zicsr_zifencei` single-hart interpreter) are **implemented and verified by local CTest unit suites** (`4/4 PASS` on Windows MinGW-W64 `g++ 14.2.0` + CMake/Ninja/CTest). External QEMU `virt` / `riscv-tests` differential verification and Phases 2–8 remain **PLANNED / NOT_RUN**. Each phase is gated by observed tests, not dates or optimistic progress.
@@ -84,7 +84,7 @@
 
 **Gate:** `wuwaos/>` is interactive; `echo`, `ls`, `ps`, basic processes and filesystem operations work. This is the primary v0.2 milestone.
 
-## Phase 7 — Real firmware/disk boot
+## Phase 7 — Real firmware/disk boot (verified)
 
 - Correct M-mode reset, ROM/flash mapping, PMP, low-level timer/interrupt behavior.
 - Execute unmodified OpenSBI image (no fake firmware shortcut).
@@ -158,7 +158,9 @@ had already collected the child. The [standalone exercise](../tests/README.md)
 uses run followed by ps. WSL Ubuntu GCC 13.3 Release reported PASS with
 112413892 retired instructions and six STIP entries. Timing is functional simulation, not cycle accuracy.
 
-## Next concrete work package
+## Phase 7 evidence
 
-Phase 7 covers firmware boot. External ISA comparisons and a versioned
-WUWAOS QEMU reference remain pending.
+[Disk boot and QEMU comparison](FIRMWARE.md) records the exact firmware,
+flash and disk inputs, successful boot and preemption, negative boot check,
+and selectable ROM, PMP and CLINT exercises. Phase 8 remains optional.
+External ISA differential testing remains outstanding.

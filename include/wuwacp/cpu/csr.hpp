@@ -1,5 +1,6 @@
 #pragma once
 
+#include "wuwacp/cpu/pmp.hpp"
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -63,6 +64,7 @@ constexpr std::uint64_t kMisaRv64Imac =
 
 class CsrFile {
 public:
+    Pmp pmp;
     Mode mode = Mode::Machine;
     // Architectural CSR numbers index the backing state. Guest accesses use read/write.
     std::array<std::uint64_t, 4096> reg{};
