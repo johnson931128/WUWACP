@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>特權模式與 CSR · WUWACP 架構與實作</title>
+<link rel="icon" href="../assets/wuwacp-logo.svg">
+<link rel="stylesheet" href="../assets/book.css">
+<script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
+</head><body data-base="../">
+<header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
+<a class="chapters" href="../index.html#contents">全書目錄</a>
+<button id="find">搜尋全書 <kbd>/</kbd></button><a href="https://github.com/johnson931128/WUWACP">GitHub ↗</a></nav></header>
+<dialog><form method="dialog"><input type="search" aria-label="搜尋" placeholder="輸入關鍵字，例如 UART 或頁表" autofocus><button>關閉</button></form><div id="results"></div></dialog>
+<div class="reader">
+<aside><section><h2>機器與指令</h2><a href="01-machine.html"><b>01</b><span>從一台電腦看懂 Machine</span></a>
+<a href="02-hart.html"><b>02</b><span>一條指令的一生</span></a>
+<a href="03-isa.html"><b>03</b><span>整數、分支與壓縮編碼</span></a>
+<a href="04-atomic.html"><b>04</b><span>乘除、原子操作與保留狀態</span></a>
+</section><section><h2>特權與記憶體</h2><a aria-current="page" href="05-csr.html"><b>05</b><span>特權模式與 CSR</span></a>
+<a href="06-trap.html"><b>06</b><span>例外、中斷與返回</span></a>
+<a href="07-bus.html"><b>07</b><span>實體匯流排、RAM 與 ROM</span></a>
+<a href="08-sv39.html"><b>08</b><span>Sv39 三層頁表與缺頁</span></a>
+<a href="09-pmp.html"><b>09</b><span>PMP 與實體記憶體保護</span></a>
+</section><section><h2>裝置與資料傳輸</h2><a href="10-uart.html"><b>10</b><span>UART 與終端機</span></a>
+<a href="11-clock.html"><b>11</b><span>虛擬時間、CLINT 與 WFI</span></a>
+<a href="12-plic.html"><b>12</b><span>PLIC 外部中斷仲裁</span></a>
+<a href="13-virtio.html"><b>13</b><span>VirtIO MMIO 與裝置協商</span></a>
+<a href="14-dma.html"><b>14</b><span>Virtqueue、DMA 與磁碟完成</span></a>
+</section><section><h2>載入與開機</h2><a href="15-elf.html"><b>15</b><span>從 ELF 到第一個字元</span></a>
+<a href="16-direct.html"><b>16</b><span>裝置樹與 Direct Boot</span></a>
+<a href="17-firmware.html"><b>17</b><span>從 Reset ROM 到 WUWAOS</span></a>
+</section><section><h2>操作與查考</h2><a href="18-tools.html"><b>18</b><span>命令列與組語工作臺</span></a>
+<a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
+<a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
+</section></aside><main><article>
+<div class="label">CHAPTER 05　 /　 特權與記憶體</div><h1>特權模式與 CSR</h1><p class="lead">用一次被拒絕的 CSR 存取，了解 M、S、U 的權限邊界，以及同一份硬體狀態為什麼有不同觀察視窗。</p>
+<h2 id="s1"><a href="#s1">同一顆 CPU 的三種身分</a></h2>
+<p>M（Machine）負責平台韌體，S（Supervisor）負責作業系統核心，U（User）執行使用者程式。這是 Hart 當下的執行權限，分別編碼 3、1、0。切換權限不會替你把 31 個一般暫存器複製到別處。保存這些值的工作屬於 Guest 的 Trap 入口。</p>
+<p>CSR 是控制與狀態暫存器。<code>csrr a0, sstatus</code> 使用指令裡的 12 位地址選擇控制暫存器，不經 RAM 或匯流排。<code>csrr</code> 是 <code>csrrs a0,sstatus,x0</code> 的組語別名。</p>
+
+<h2 id="s2"><a href="#s2">CSR 的存取順序</a></h2>
+<ol>
+<li>先用地址 bit 9:8 判斷最低權限。U 嘗試讀 <code>0x300</code>（mstatus）會失敗。</li>
+<li>檢查額外限制。S 模式存取 satp 時，TVM 可以阻擋。低權限讀計數器也要通過 counteren。</li>
+<li>需要寫入時，bit 11:10 等於 3 代表唯讀。未實作的地址也不能任意讀成 0。</li>
+<li>執行個別 CSR 的遮罩、別名與合法值規則。只有成功後才提交目的暫存器與下一個 PC。</li>
+</ol>
+<div class="source"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/csr.cpp#L17-L29">src/cpu/csr.cpp  L17–29 ↗</a><pre><code>bool CsrFile::allowed(std::uint16_t a) const noexcept {
+    if (a &gt;= reg.size() || ((a &gt;&gt; 8) &amp; 3u) &gt; static_cast&lt;unsigned&gt;(mode))
+        return false;
+    if (mode != Mode::Machine &amp;&amp; a == csr_addr::kSatp &amp;&amp; (reg[csr_addr::kMstatus] &amp; status::tvm))
+        return false;
+    if (a &gt;= csr_addr::kCycle &amp;&amp; a &lt;= csr_addr::kInstret &amp;&amp; mode != Mode::Machine) {
+        const auto bit = 1u &lt;&lt; (a - csr_addr::kCycle);
+        return (reg[csr_addr::kMcounteren] &amp; bit) &amp;&amp;
+               (mode != Mode::User || (reg[csr_addr::kScounteren] &amp; bit));
+    }
+    return true;
+}
+</code></pre></div><div class="scroll"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th>新值</th>
+<th>避免讀或寫的條件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CSRRW、CSRRWI</td>
+<td>直接替換</td>
+<td>rd=x0 時略過讀，仍會寫</td>
+</tr>
+<tr>
+<td>CSRRS、CSRRSI</td>
+<td>舊值 OR 遮罩</td>
+<td>rs1 欄位為 x0 或立即數為 0 時只讀</td>
+</tr>
+<tr>
+<td>CSRRC、CSRRCI</td>
+<td>舊值 AND 遮罩反相</td>
+<td>條件同上</td>
+</tr>
+</tbody>
+</table></div>
+<p>rs1 是 x5 且 x5 裡存零，仍然有寫入意圖。對唯讀 CSR 來說，這和編碼 rs1=x0 的結果不同。</p>
+
+<h2 id="s3"><a href="#s3">常用暫存器對照</a></h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>S 地址</th>
+<th>M 地址</th>
+<th>關聯與用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>100 sstatus</td>
+<td>300 mstatus</td>
+<td>S 只看到部分欄位。SIE=bit 1、SPIE=5、SPP=8、SUM=18、MXR=19</td>
+</tr>
+<tr>
+<td>104 sie</td>
+<td>304 mie</td>
+<td>中斷局部使能，S 只看到 mideleg 委派的位元</td>
+</tr>
+<tr>
+<td>144 sip</td>
+<td>344 mip</td>
+<td>中斷待處理。S 側僅允許寫已委派的 SSIP</td>
+</tr>
+<tr>
+<td>105 stvec</td>
+<td>305 mtvec</td>
+<td>Trap 入口基址與模式，bit 1 清零</td>
+</tr>
+<tr>
+<td>140 sscratch</td>
+<td>340 mscratch</td>
+<td>軟體自用的暫存空間，常用來交換堆疊相關指標</td>
+</tr>
+<tr>
+<td>141 sepc</td>
+<td>341 mepc</td>
+<td>返回 PC，最低位清零</td>
+</tr>
+<tr>
+<td>142 scause、143 stval</td>
+<td>342 mcause、343 mtval</td>
+<td>原因碼與附加值</td>
+</tr>
+<tr>
+<td>106 scounteren</td>
+<td>306 mcounteren</td>
+<td>僅保留低 3 位，依序控制 cycle、time、instret</td>
+</tr>
+<tr>
+<td>180 satp</td>
+<td>302 medeleg、303 mideleg</td>
+<td>前者選頁表，後兩者分別委派例外和中斷，彼此不是別名</td>
+</tr>
+</tbody>
+</table></div>
+<p>表中的地址均為十六進位。mstatus 還有 MIE、MPIE、MPP、MPRV，以及限制 S 操作的 TVM、TW、TSR。<code>misa</code> 的擴充集合固定，寫入可成功但不改變。這是一種 WARL 行為，即允許軟體寫入候選值，但讀回的是實作支援的合法值。</p>
+
+<h2 id="s4"><a href="#s4">三個容易混淆的計數</a></h2>
+<p><code>0xc00 cycle</code> 和 <code>0xc02 instret</code> 對應 mcycle 與 minstret。本版兩者皆在指令退休時增長，若當條指令已寫該計數器便略過自增。<code>0xc01 time</code> 讀虛擬時鐘，連等待也會前進。U 要讀 time，mcounteren 與 scounteren 的 bit 1 都必須開啟。</p>
+
+<h2 id="s5"><a href="#s5">自我檢查</a></h2>
+<p>S 模式把 sie 寫成全一，mideleg 為 <code>0x222</code>。哪些位元會透過 sie 讀到？</p>
+<details><summary>展開解答</summary><p>只有 bit 1、5、9，分別為軟體、計時器與外部的監督者中斷。是否真正進入 Trap 還取決於 pending、當前身分及全域開關。</p>
+</details>
+<h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/csr.hpp">include/wuwacp/cpu/csr.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/csr.cpp">src/cpu/csr.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/executor.cpp">src/cpu/executor.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/csr.cpp">tests/csr.cpp</a></div>
+<nav class="pager"><a href="04-atomic.html">← 乘除、原子操作與保留狀態</a><a href="06-trap.html">→ 例外、中斷與返回</a></nav></article></main>
+<nav class="toc"><b>本章內容</b><a href="#s1">同一顆 CPU 的三種身分</a><a href="#s2">CSR 的存取順序</a><a href="#s3">常用暫存器對照</a><a href="#s4">三個容易混淆的計數</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
+</body></html>

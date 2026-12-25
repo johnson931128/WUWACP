@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>整數、分支與壓縮編碼 · WUWACP 架構與實作</title>
+<link rel="icon" href="../assets/wuwacp-logo.svg">
+<link rel="stylesheet" href="../assets/book.css">
+<script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
+</head><body data-base="../">
+<header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
+<a class="chapters" href="../index.html#contents">全書目錄</a>
+<button id="find">搜尋全書 <kbd>/</kbd></button><a href="https://github.com/johnson931128/WUWACP">GitHub ↗</a></nav></header>
+<dialog><form method="dialog"><input type="search" aria-label="搜尋" placeholder="輸入關鍵字，例如 UART 或頁表" autofocus><button>關閉</button></form><div id="results"></div></dialog>
+<div class="reader">
+<aside><section><h2>機器與指令</h2><a href="01-machine.html"><b>01</b><span>從一台電腦看懂 Machine</span></a>
+<a href="02-hart.html"><b>02</b><span>一條指令的一生</span></a>
+<a aria-current="page" href="03-isa.html"><b>03</b><span>整數、分支與壓縮編碼</span></a>
+<a href="04-atomic.html"><b>04</b><span>乘除、原子操作與保留狀態</span></a>
+</section><section><h2>特權與記憶體</h2><a href="05-csr.html"><b>05</b><span>特權模式與 CSR</span></a>
+<a href="06-trap.html"><b>06</b><span>例外、中斷與返回</span></a>
+<a href="07-bus.html"><b>07</b><span>實體匯流排、RAM 與 ROM</span></a>
+<a href="08-sv39.html"><b>08</b><span>Sv39 三層頁表與缺頁</span></a>
+<a href="09-pmp.html"><b>09</b><span>PMP 與實體記憶體保護</span></a>
+</section><section><h2>裝置與資料傳輸</h2><a href="10-uart.html"><b>10</b><span>UART 與終端機</span></a>
+<a href="11-clock.html"><b>11</b><span>虛擬時間、CLINT 與 WFI</span></a>
+<a href="12-plic.html"><b>12</b><span>PLIC 外部中斷仲裁</span></a>
+<a href="13-virtio.html"><b>13</b><span>VirtIO MMIO 與裝置協商</span></a>
+<a href="14-dma.html"><b>14</b><span>Virtqueue、DMA 與磁碟完成</span></a>
+</section><section><h2>載入與開機</h2><a href="15-elf.html"><b>15</b><span>從 ELF 到第一個字元</span></a>
+<a href="16-direct.html"><b>16</b><span>裝置樹與 Direct Boot</span></a>
+<a href="17-firmware.html"><b>17</b><span>從 Reset ROM 到 WUWAOS</span></a>
+</section><section><h2>操作與查考</h2><a href="18-tools.html"><b>18</b><span>命令列與組語工作臺</span></a>
+<a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
+<a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
+</section></aside><main><article>
+<div class="label">CHAPTER 03　 /　 機器與指令</div><h1>整數、分支與壓縮編碼</h1><p class="lead">把 RISC-V 指令依資料流分類，辨認容易出錯的立即數、符號擴展、返回位址與載入寬度。</p>
+<h2 id="s1"><a href="#s1">從編碼取得運算元</a></h2>
+<p>RISC-V 將常用暫存器欄位放在固定位置，但立即數分散在不同位元。以下以 32 位指令為例，符號位通常是 bit 31。連接位元後再做符號擴展。位移最低位補零表示以兩個位元組為一個刻度。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>型別</th>
+<th>立即數或關鍵欄位</th>
+<th>代表指令</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R</td>
+<td>funct7、rs2、rs1、funct3、rd</td>
+<td>ADD、SUB、SRA</td>
+</tr>
+<tr>
+<td>I</td>
+<td>31:20</td>
+<td>ADDI、LD、JALR</td>
+</tr>
+<tr>
+<td>S</td>
+<td>31:25 接 11:7</td>
+<td>SB、SH、SW、SD</td>
+</tr>
+<tr>
+<td>B</td>
+<td>31、7、30:25、11:8、0</td>
+<td>BEQ、BNE、BLT、BGE、BLTU、BGEU</td>
+</tr>
+<tr>
+<td>U</td>
+<td>31:12 後接十二個零</td>
+<td>LUI、AUIPC</td>
+</tr>
+<tr>
+<td>J</td>
+<td>31、19:12、20、30:21、0</td>
+<td>JAL</td>
+</tr>
+</tbody>
+</table></div>
+<p>例如從 <code>0x1008</code> 跳回 <code>0x1000</code>，B 型的有效位移為 −8。目標用目前 PC 加上位移。條件不成立才用 PC 加指令長度。若先把 PC 加 4 再做位移，迴圈每次會跳錯一條。</p>
+
+<h2 id="s2"><a href="#s2">算術結果與解讀</a></h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>指令族</th>
+<th>輸出語意</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ADD、ADDI、SUB</td>
+<td>低 64 位，整數溢位不另產生 Trap</td>
+</tr>
+<tr>
+<td>SLT、SLTI、SLTU、SLTIU</td>
+<td>比較後寫 0 或 1。U 選擇無號比較，I 型立即數仍先符號擴展</td>
+</tr>
+<tr>
+<td>AND、OR、XOR 及立即數形式</td>
+<td>對應位元的布林運算</td>
+</tr>
+<tr>
+<td>SLL、SRL、SRA 及立即數形式</td>
+<td>左移、補零右移、保留符號右移。RV64 暫存器移位量用低 6 位</td>
+</tr>
+<tr>
+<td>ADDIW、ADDW、SUBW 及 W 移位</td>
+<td>只保留 32 位結果，再符號擴展到 64 位。W 移位量用低 5 位</td>
+</tr>
+</tbody>
+</table></div>
+<p>計算 <code>0x000000007fffffff + 1</code>，ADD 得到 <code>0x0000000080000000</code>，ADDW 得到 <code>0xffffffff80000000</code>。兩者低 32 位相同，但下一條有號分支的方向可能不同。</p>
+
+<h2 id="s3"><a href="#s3">程式計數器可以怎麼變</a></h2>
+<p>LUI 形成高位常數。AUIPC 把同樣形式的值加到目前 PC，常與後面的低位加法組成位置相對地址。JAL 將返回地址寫入 rd，跳到 PC 加位移。JALR 使用舊 rs1 加立即數，並清除目標 bit 0。即使 rd 和 rs1 相同，也要先取得舊值。</p>
+<div class="source"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/executor.cpp#L392-L399">src/cpu/executor.cpp  L392–399 ↗</a><pre><code>        case Opcode::Jalr: {
+            // Read rs1 before writing rd (important when rd == rs1), and clear bit 0 per spec.
+            const std::uint64_t target = (rs1_val + imm_u) &amp; ~1ULL;
+            hart.write_register(inst.rd, next_pc);
+            hart.set_pc(target);
+            return std::nullopt;
+        }
+</code></pre></div>
+<h2 id="s4"><a href="#s4">資料寬度由指令指定</a></h2>
+<p>有效地址由 rs1 加立即數得到。LB、LH、LW 分別讀 1、2、4 bytes 後做符號擴展。LBU、LHU、LWU 補零。LD 讀完整 8 bytes。SB、SH、SW、SD 只取 rs2 低端對應寬度。例子中的位元組 <code>80</code> 經 LB 變成 <code>0xffffffffffffff80</code>，經 LBU 則是 <code>0x80</code>。</p>
+
+<h2 id="s5"><a href="#s5">壓縮指令與虛擬指令</a></h2>
+<p>壓縮指令是真的兩個位元組。某些格式將 3 位暫存器欄位加 8，選用 x8–x15。<code>c.addi</code> 展開成來源等於目的的加法。<code>c.j</code> 使用 x0 作為 JAL 的目的。相對地，<code>li</code>、<code>ret</code>、<code>mv</code> 是組譯器寫法，可能展開成不同的指令。檢查 PC 時請看反組譯的實際長度。</p>
+<p>FENCE 與 FENCE.I 在目前單 Hart、無指令快取的同步模型中前進 PC。這樣的測試無法證明多核心記憶體排序。</p>
+
+<h2 id="s6"><a href="#s6">自我檢查</a></h2>
+<p>從奇數地址 <code>0x1003</code> 執行 JALR，參數 rs1=0x1003、立即數為零，實際能跳到哪裡？</p>
+<details><summary>展開解答</summary><p>如果指令本身的 PC 就是奇數，會在取指前失敗。若只有 rs1 是 0x1003 而指令位於合法 PC，JALR 才會計算出目標 0x1002。</p>
+</details>
+<h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/decoder.cpp">src/cpu/decoder.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/executor.cpp">src/cpu/executor.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/executor.hpp">include/wuwacp/cpu/executor.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/decoder_test.cpp">tests/decoder_test.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/cpu_execute_test.cpp">tests/cpu_execute_test.cpp</a></div>
+<nav class="pager"><a href="02-hart.html">← 一條指令的一生</a><a href="04-atomic.html">→ 乘除、原子操作與保留狀態</a></nav></article></main>
+<nav class="toc"><b>本章內容</b><a href="#s1">從編碼取得運算元</a><a href="#s2">算術結果與解讀</a><a href="#s3">程式計數器可以怎麼變</a><a href="#s4">資料寬度由指令指定</a><a href="#s5">壓縮指令與虛擬指令</a><a href="#s6">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
+</body></html>

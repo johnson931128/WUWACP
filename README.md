@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="https://johnson931128.github.io/WUWACP/">繁體中文架構與實作教科書</a> ·
   <a href="docs/WORKBENCH.md">Workbench guide</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
   <a href="docs/ROADMAP.md">Roadmap</a>

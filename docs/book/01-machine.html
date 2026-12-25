@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>從一台電腦看懂 Machine · WUWACP 架構與實作</title>
+<link rel="icon" href="../assets/wuwacp-logo.svg">
+<link rel="stylesheet" href="../assets/book.css">
+<script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
+</head><body data-base="../">
+<header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
+<a class="chapters" href="../index.html#contents">全書目錄</a>
+<button id="find">搜尋全書 <kbd>/</kbd></button><a href="https://github.com/johnson931128/WUWACP">GitHub ↗</a></nav></header>
+<dialog><form method="dialog"><input type="search" aria-label="搜尋" placeholder="輸入關鍵字，例如 UART 或頁表" autofocus><button>關閉</button></form><div id="results"></div></dialog>
+<div class="reader">
+<aside><section><h2>機器與指令</h2><a aria-current="page" href="01-machine.html"><b>01</b><span>從一台電腦看懂 Machine</span></a>
+<a href="02-hart.html"><b>02</b><span>一條指令的一生</span></a>
+<a href="03-isa.html"><b>03</b><span>整數、分支與壓縮編碼</span></a>
+<a href="04-atomic.html"><b>04</b><span>乘除、原子操作與保留狀態</span></a>
+</section><section><h2>特權與記憶體</h2><a href="05-csr.html"><b>05</b><span>特權模式與 CSR</span></a>
+<a href="06-trap.html"><b>06</b><span>例外、中斷與返回</span></a>
+<a href="07-bus.html"><b>07</b><span>實體匯流排、RAM 與 ROM</span></a>
+<a href="08-sv39.html"><b>08</b><span>Sv39 三層頁表與缺頁</span></a>
+<a href="09-pmp.html"><b>09</b><span>PMP 與實體記憶體保護</span></a>
+</section><section><h2>裝置與資料傳輸</h2><a href="10-uart.html"><b>10</b><span>UART 與終端機</span></a>
+<a href="11-clock.html"><b>11</b><span>虛擬時間、CLINT 與 WFI</span></a>
+<a href="12-plic.html"><b>12</b><span>PLIC 外部中斷仲裁</span></a>
+<a href="13-virtio.html"><b>13</b><span>VirtIO MMIO 與裝置協商</span></a>
+<a href="14-dma.html"><b>14</b><span>Virtqueue、DMA 與磁碟完成</span></a>
+</section><section><h2>載入與開機</h2><a href="15-elf.html"><b>15</b><span>從 ELF 到第一個字元</span></a>
+<a href="16-direct.html"><b>16</b><span>裝置樹與 Direct Boot</span></a>
+<a href="17-firmware.html"><b>17</b><span>從 Reset ROM 到 WUWAOS</span></a>
+</section><section><h2>操作與查考</h2><a href="18-tools.html"><b>18</b><span>命令列與組語工作臺</span></a>
+<a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
+<a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
+</section></aside><main><article>
+<div class="label">CHAPTER 01　 /　 機器與指令</div><h1>從一台電腦看懂 Machine</h1><p class="lead">當你按下 Enter，哪段程式在等資料？從模擬器的邊界、物件生命週期與執行預算，建立全書共用的模型。</p>
+<h2 id="s1"><a href="#s1">先分清兩台電腦</a></h2>
+<p>你在 Windows 執行 <code>wuwacp.exe</code>。Windows 與真正執行 C++ 的處理器合稱 <strong>Host（主機）</strong>。這個行程在自己的記憶體裡維護另一台電腦的狀態。它有 RISC-V 的程式計數器、暫存器、RAM 和裝置。執行在裡面的程式，例如 WUWAOS，稱為 <strong>Guest（客體）</strong>。</p>
+<p>假設 Guest 執行 <code>sb t1, 0(t0)</code>，而 t0 存著 <code>0x10000000</code>。這個地址只在 Guest 實體位址圖中有意義。C++ 不會把它轉成 Windows 指標。它將位址、值與寬度交給記憶體介面，逐層抵達 UART，最後由 Host 提供的輸出函式顯示一個字元。</p>
+<figure><svg viewBox="0 0 550 462" aria-label="Firmware 模式硬體接線，點選方塊閱讀對應章節">
+<defs><pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#375062"/></pattern></defs>
+<rect width="550" height="462" fill="url(#grid)"/>
+<text x="22" y="28" class="sub" style="text-anchor:start">FIG. 01  /  FIRMWARE MODE</text>
+<path d="M164 83H202M275 118V166M459 118V166M91 208V240M275 208V240M459 208V240M368 208V342H323V366" stroke="#69dfbc"/>
+<a href="07-bus.html"><rect x="18" y="166" width="514" height="42" rx="6" style="fill:#8ce5c9"/><text x="275" y="194" style="fill:#102738">Physical Bus</text></a>
+<path d="M275 310V366M459 310V401H348M202 401H7V83H18M91 275H7" stroke="#ffc184" stroke-dasharray="6 4"/>
+<a href="02-hart.html" transform="translate(18 48)">
+<rect width="146" height="70" rx="7"/><text x="73" y="30">Hart</text>
+<text x="73" y="53" class="sub">RV64IMAC</text></a><a href="08-sv39.html" transform="translate(202 48)">
+<rect width="146" height="70" rx="7"/><text x="73" y="30">MMU</text>
+<text x="73" y="53" class="sub">Sv39 / PMP</text></a><a href="07-bus.html" transform="translate(386 48)">
+<rect width="146" height="70" rx="7"/><text x="73" y="30">RAM</text>
+<text x="73" y="53" class="sub">128 MiB</text></a><a href="11-clock.html" transform="translate(18 240)">
+<rect width="146" height="70" rx="7"/><text x="73" y="30">CLINT</text>
+<text x="73" y="53" class="sub">Timer / IPI</text></a><a href="10-uart.html" transform="translate(202 240)">
+<rect width="146" height="70" rx="7"/><text x="73" y="30">UART</text>
+<text x="73" y="53" class="sub">IRQ 10</text></a><a href="13-virtio.html" transform="translate(386 240)">
+<rect width="146" height="70" rx="7"/><text x="73" y="30">VirtIO</text>
+<text x="73" y="53" class="sub">IRQ 1</text></a><a href="12-plic.html" transform="translate(202 366)">
+<rect width="146" height="70" rx="7"/><text x="73" y="30">PLIC</text>
+<text x="73" y="53" class="sub">SEIP</text></a><text x="104" y="346" class="sub" style="fill:#ffc184">↑ IRQ</text></svg>
+<figcaption>實線為存取路徑，虛線為中斷。點選節點閱讀各章。圖中省略 ROM、Flash 與 DMA 回程。</figcaption></figure><p>圖中的實線表示要求的去向。反向通知另走中斷路徑。磁碟可透過 DMA 直接存取 Guest RAM。這兩條路都不需要 Guest 重新執行一條資料搬運指令。</p>
+
+<h2 id="s2"><a href="#s2">誰保存哪些狀態</a></h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>物件</th>
+<th>輸入</th>
+<th>擁有或更新的狀態</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Machine</td>
+<td>映像、模式、輸出函式、磁碟路徑</td>
+<td>Hart、平台實例、最後一次 step 結果</td>
+</tr>
+<tr>
+<td>Hart</td>
+<td>一個 MemoryInterface</td>
+<td>PC、32 個整數暫存器、CSR、原子保留、等待狀態</td>
+</tr>
+<tr>
+<td>Platform</td>
+<td>配置與裝置映像</td>
+<td>RAM、ROM、Bus、UART、Timer、CLINT、PLIC、選用的 Block</td>
+</tr>
+<tr>
+<td>Mmu</td>
+<td>Bus 與 CSR 的參照</td>
+<td>依當下控制位重新走訪頁表，不保留翻譯快取</td>
+</tr>
+<tr>
+<td>前端</td>
+<td>Host 鍵盤、檔案與選項</td>
+<td>終端輸出、執行預算或 Workbench 顯示紀錄</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>Platform</code> 是 Machine 的私有結構。Bus 保存端點參照，沒有接管裝置所有權。物件配置後，裝置地址必須有效直到 Bus 不再使用。這也解釋了為什麼 Machine 禁止複製，重置時清理原物件而不隨意搬移它們。</p>
+
+<h2 id="s3"><a href="#s3">從建立到第一次取指</a></h2>
+<ol>
+<li>前端先解析輸入。裸機和 Direct 讀 ELF，Firmware 讀原始韌體與 Flash。</li>
+<li>平台建立裝置並登記實體位址區間。配置錯誤在第一條指令之前回報。</li>
+<li><code>reset()</code> 還原 RAM 映像、清除 UART 接收狀態與 CPU 狀態。系統模式另初始化中斷控制器、磁碟傳輸狀態及裝置樹。</li>
+<li><code>run(budget)</code> 開始逐次推進。回傳值是成功完成的指令數。</li>
+</ol>
+<div class="source"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/machine.cpp#L130-L143">src/machine.cpp  L130–143 ↗</a><pre><code>unsigned Machine::run(unsigned budget) {
+    Mmu mmu(platform_-&gt;bus, hart_.csrs());
+    unsigned retired = 0;
+    for (unsigned attempts = 0; attempts &lt; budget; ++attempts) {
+        if (!platform_-&gt;system &amp;&amp; last_ &amp;&amp; !last_-&gt;retired())
+            break;
+        auto &amp;c = hart_.csrs();
+        auto &amp;timer = platform_-&gt;timer;
+        if (platform_-&gt;mode == BootMode::Firmware)
+            platform_-&gt;clint.tick(c);
+        else
+            timer.tick(c);
+        if (platform_-&gt;system) {
+            auto &amp;plic = platform_-&gt;plic;</code></pre></div><p><strong>執行槽位</strong>是這個迴圈的一次嘗試。每個槽位先推進時間。若 CPU 正在等中斷，可能只更新時鐘。若已有可接收的中斷，CPU 會改變控制流。只有真的進入 <code>Hart::step</code> 且成功才增加 retired。retired 也叫「退休指令數」，表示效果已完成的指令數。</p>
+
+<h2 id="s4"><a href="#s4">三種啟動契約</a></h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>模式</th>
+<th>初始狀態</th>
+<th>誰處理例外</th>
+<th>適用場景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Bare</td>
+<td>1 MiB，M，預設 RAM 起點或 ELF entry</td>
+<td>遇 Trap 停下供觀察</td>
+<td>組語、裸機 ELF</td>
+</tr>
+<tr>
+<td>Direct</td>
+<td>128 MiB，S，核心 ELF entry</td>
+<td>Guest Trap，S 態 ECALL 由最小 SBI 接手</td>
+<td>核心開發</td>
+</tr>
+<tr>
+<td>Firmware</td>
+<td>128 MiB，M，PC = 0x1000</td>
+<td>Guest Trap，OpenSBI 也在 Guest 執行</td>
+<td>完整磁碟開機</td>
+</tr>
+</tbody>
+</table></div>
+<p>在 Bare 模式，執行 <code>ebreak</code> 後再次 Run 仍停在原處。系統模式則可前往處理常式。磁碟重置只清除傳輸狀態，已寫入的檔案內容保留。</p>
+
+<h2 id="s5"><a href="#s5">自我檢查</a></h2>
+<p>如果 <code>run(100)</code> 回傳 63，是否代表模擬器漏掉 37 條指令？</p>
+<details><summary>展開解答</summary><p>不一定。先看模式。Bare 可能提前遇到 Trap。系統模式可能經歷中斷進入、同步例外或 WFI 等待。沒有每個槽位的事件紀錄，單憑差額不能反推出唯一原因。</p>
+</details>
+<h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/machine.cpp">src/machine.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/machine.hpp">include/wuwacp/machine.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/main.cpp">src/main.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/machine.cpp">tests/machine.cpp</a></div>
+<nav class="pager"><a href="02-hart.html">→ 一條指令的一生</a></nav></article></main>
+<nav class="toc"><b>本章內容</b><a href="#s1">先分清兩台電腦</a><a href="#s2">誰保存哪些狀態</a><a href="#s3">從建立到第一次取指</a><a href="#s4">三種啟動契約</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
+</body></html>

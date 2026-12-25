@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>虛擬時間、CLINT 與 WFI · WUWACP 架構與實作</title>
+<link rel="icon" href="../assets/wuwacp-logo.svg">
+<link rel="stylesheet" href="../assets/book.css">
+<script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
+</head><body data-base="../">
+<header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
+<a class="chapters" href="../index.html#contents">全書目錄</a>
+<button id="find">搜尋全書 <kbd>/</kbd></button><a href="https://github.com/johnson931128/WUWACP">GitHub ↗</a></nav></header>
+<dialog><form method="dialog"><input type="search" aria-label="搜尋" placeholder="輸入關鍵字，例如 UART 或頁表" autofocus><button>關閉</button></form><div id="results"></div></dialog>
+<div class="reader">
+<aside><section><h2>機器與指令</h2><a href="01-machine.html"><b>01</b><span>從一台電腦看懂 Machine</span></a>
+<a href="02-hart.html"><b>02</b><span>一條指令的一生</span></a>
+<a href="03-isa.html"><b>03</b><span>整數、分支與壓縮編碼</span></a>
+<a href="04-atomic.html"><b>04</b><span>乘除、原子操作與保留狀態</span></a>
+</section><section><h2>特權與記憶體</h2><a href="05-csr.html"><b>05</b><span>特權模式與 CSR</span></a>
+<a href="06-trap.html"><b>06</b><span>例外、中斷與返回</span></a>
+<a href="07-bus.html"><b>07</b><span>實體匯流排、RAM 與 ROM</span></a>
+<a href="08-sv39.html"><b>08</b><span>Sv39 三層頁表與缺頁</span></a>
+<a href="09-pmp.html"><b>09</b><span>PMP 與實體記憶體保護</span></a>
+</section><section><h2>裝置與資料傳輸</h2><a href="10-uart.html"><b>10</b><span>UART 與終端機</span></a>
+<a aria-current="page" href="11-clock.html"><b>11</b><span>虛擬時間、CLINT 與 WFI</span></a>
+<a href="12-plic.html"><b>12</b><span>PLIC 外部中斷仲裁</span></a>
+<a href="13-virtio.html"><b>13</b><span>VirtIO MMIO 與裝置協商</span></a>
+<a href="14-dma.html"><b>14</b><span>Virtqueue、DMA 與磁碟完成</span></a>
+</section><section><h2>載入與開機</h2><a href="15-elf.html"><b>15</b><span>從 ELF 到第一個字元</span></a>
+<a href="16-direct.html"><b>16</b><span>裝置樹與 Direct Boot</span></a>
+<a href="17-firmware.html"><b>17</b><span>從 Reset ROM 到 WUWAOS</span></a>
+</section><section><h2>操作與查考</h2><a href="18-tools.html"><b>18</b><span>命令列與組語工作臺</span></a>
+<a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
+<a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
+</section></aside><main><article>
+<div class="label">CHAPTER 11　 /　 裝置與資料傳輸</div><h1>虛擬時間、CLINT 與 WFI</h1><p class="lead">從 10 MHz 的時間基準算出下一個期限，對照 Direct 與 Firmware 兩條中斷路徑，理解等待與搶占的差別。</p>
+<h2 id="s1"><a href="#s1">三個不同的時鐘問題</a></h2>
+<p>「電腦過了多久」、「CPU 做完多少指令」和「模擬器跑了幾秒」分別對應 Guest time、retired 和 Host 單調時鐘。本平台約定每個執行槽位前進一個 tick。定義時間基準 10,000,000 Hz，所以每 tick 表示 100 ns 的 Guest 時間。這是功能模型的計時規則，沒有模擬管線停頓或真的每 100 ns 喚醒 Host。</p>
+<p>假設讀到 <code>time=1,200,000</code>，想在 50 ms 後收到事件。需要 500,000 ticks，所以傳給 SBI TIME 的絕對期限是 1,700,000。若錯把 500,000 直接寫入比較值，期限早已過去。</p>
+
+<h2 id="s2"><a href="#s2">相同服務，兩種實作</a></h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>項目</th>
+<th>Direct</th>
+<th>Firmware</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>時間來源</td>
+<td>Timer::tick</td>
+<td>Clint::tick，同步 CSR time</td>
+</tr>
+<tr>
+<td>S 的 ECALL</td>
+<td>Direct SBI 記錄 deadline</td>
+<td>交由 Guest OpenSBI 在 M 處理</td>
+</tr>
+<tr>
+<td>比較成立</td>
+<td>設定 STIP</td>
+<td>硬體設 MTIP，OpenSBI 處理並通知 S</td>
+</tr>
+<tr>
+<td>下一個期限</td>
+<td>更新虛擬 deadline</td>
+<td>韌體寫 mtimecmp</td>
+</tr>
+</tbody>
+</table></div>
+<ol class="flow"><li>mtime ≥ mtimecmp</li><li>MTIP 待處理</li><li>M-mode Trap</li><li>OpenSBI 處理</li><li>STIP 待處理</li><li>S-mode 排程器</li></ol>
+<h2 id="s3"><a href="#s3">CLINT 的三個暫存器</a></h2>
+<p>基址 <code>0x02000000</code>。它是 Hart 本地的中斷來源，不走 PLIC。單 Hart 版本只有一份比較值及軟體旗標。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>偏移</th>
+<th>欄位</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0x0000</td>
+<td>msip，32 位</td>
+<td>bit 0 控制 mip.MSIP，機器軟體中斷碼 3</td>
+</tr>
+<tr>
+<td>0x4000</td>
+<td>mtimecmp，64 位</td>
+<td>無號比較門檻。重置值為全一</td>
+</tr>
+<tr>
+<td>0xbff8</td>
+<td>mtime，64 位</td>
+<td>每槽加一，重置為零</td>
+</tr>
+</tbody>
+</table></div>
+<p>可用完整 64 位操作兩個時間暫存器，也可用低、高 32 位分別讀寫。分兩次寫入會短暫形成新舊各半的數值。若需用兩次以上的窄寫更新比較值，可以先把低半寫成全一，更新高半後再寫最終低半，減少中途誤觸發。</p>
+<div class="source"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/clint.cpp#L6-L12">src/devices/clint.cpp  L6–12 ↗</a><pre><code>void Clint::tick(CsrFile &amp;c) {
+    c.time = ++time;
+    auto &amp;mip = c.reg[csr_addr::kMip];
+    mip = (mip &amp; ~std::uint64_t(msip | mtip)) | (time &gt;= compare ? mtip : 0) | (software ? msip : 0);
+}
+std::uint32_t Clint::read(std::uint32_t a) {
+    if (a == 0)</code></pre></div>
+<h2 id="s4"><a href="#s4">WFI 何時繼續</a></h2>
+<p>WFI 成功執行後，PC 已前進，Hart 進入 waiting。系統模式繼續更新時鐘。局部使能的來源 pending 時可離開等待；是否真的跳入向量還要通過委派與全域中斷規則。U 執行 WFI，或 S 在 TW 設置時執行，本版回報非法指令。</p>
+<p>這解釋了為何 WUWAOS 的閒置迴圈可能有大量 <code>timer_wakes</code>，而 <code>timer_irqs</code> 為零。它可以在全域關閉時醒來，自己檢查期限並取消計時。驗證搶占需讓 U 程式一直運算，直到它真的被中斷並重新排程。</p>
+
+<h2 id="s5"><a href="#s5">自我檢查</a></h2>
+<p><code>machine_timer_irqs=236</code> 而 <code>timer_irqs=6</code>，能推論另外 230 次中斷遺失嗎？</p>
+<details><summary>展開解答</summary><p>不能。前者統計 M 計時器 Trap，後者統計 S 計時器 Trap。閒置喚醒、韌體轉送與 Guest 重新設定期限使兩者不必一對一。還要比對排程器的 time slice expired 紀錄。</p>
+</details>
+<h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/timer.cpp">src/devices/timer.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/clint.cpp">src/devices/clint.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/machine.cpp">src/machine.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/clint.cpp">tests/clint.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/timer.cpp">tests/timer.cpp</a></div>
+<nav class="pager"><a href="10-uart.html">← UART 與終端機</a><a href="12-plic.html">→ PLIC 外部中斷仲裁</a></nav></article></main>
+<nav class="toc"><b>本章內容</b><a href="#s1">三個不同的時鐘問題</a><a href="#s2">相同服務，兩種實作</a><a href="#s3">CLINT 的三個暫存器</a><a href="#s4">WFI 何時繼續</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
+</body></html>

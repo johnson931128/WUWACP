@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>實體匯流排、RAM 與 ROM · WUWACP 架構與實作</title>
+<link rel="icon" href="../assets/wuwacp-logo.svg">
+<link rel="stylesheet" href="../assets/book.css">
+<script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
+</head><body data-base="../">
+<header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
+<a class="chapters" href="../index.html#contents">全書目錄</a>
+<button id="find">搜尋全書 <kbd>/</kbd></button><a href="https://github.com/johnson931128/WUWACP">GitHub ↗</a></nav></header>
+<dialog><form method="dialog"><input type="search" aria-label="搜尋" placeholder="輸入關鍵字，例如 UART 或頁表" autofocus><button>關閉</button></form><div id="results"></div></dialog>
+<div class="reader">
+<aside><section><h2>機器與指令</h2><a href="01-machine.html"><b>01</b><span>從一台電腦看懂 Machine</span></a>
+<a href="02-hart.html"><b>02</b><span>一條指令的一生</span></a>
+<a href="03-isa.html"><b>03</b><span>整數、分支與壓縮編碼</span></a>
+<a href="04-atomic.html"><b>04</b><span>乘除、原子操作與保留狀態</span></a>
+</section><section><h2>特權與記憶體</h2><a href="05-csr.html"><b>05</b><span>特權模式與 CSR</span></a>
+<a href="06-trap.html"><b>06</b><span>例外、中斷與返回</span></a>
+<a aria-current="page" href="07-bus.html"><b>07</b><span>實體匯流排、RAM 與 ROM</span></a>
+<a href="08-sv39.html"><b>08</b><span>Sv39 三層頁表與缺頁</span></a>
+<a href="09-pmp.html"><b>09</b><span>PMP 與實體記憶體保護</span></a>
+</section><section><h2>裝置與資料傳輸</h2><a href="10-uart.html"><b>10</b><span>UART 與終端機</span></a>
+<a href="11-clock.html"><b>11</b><span>虛擬時間、CLINT 與 WFI</span></a>
+<a href="12-plic.html"><b>12</b><span>PLIC 外部中斷仲裁</span></a>
+<a href="13-virtio.html"><b>13</b><span>VirtIO MMIO 與裝置協商</span></a>
+<a href="14-dma.html"><b>14</b><span>Virtqueue、DMA 與磁碟完成</span></a>
+</section><section><h2>載入與開機</h2><a href="15-elf.html"><b>15</b><span>從 ELF 到第一個字元</span></a>
+<a href="16-direct.html"><b>16</b><span>裝置樹與 Direct Boot</span></a>
+<a href="17-firmware.html"><b>17</b><span>從 Reset ROM 到 WUWAOS</span></a>
+</section><section><h2>操作與查考</h2><a href="18-tools.html"><b>18</b><span>命令列與組語工作臺</span></a>
+<a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
+<a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
+</section></aside><main><article>
+<div class="label">CHAPTER 07　 /　 特權與記憶體</div><h1>實體匯流排、RAM 與 ROM</h1><p class="lead">同一條 load，如何決定讀的是 RAM、唯讀 Flash 或有副作用的裝置？用位址區間和存取寬度推導路由。</p>
+<h2 id="s1"><a href="#s1">一筆要求需要四種資訊</a></h2>
+<p>一筆交易包含目標地址、類型、寬度，以及寫入時的值。MemoryInterface 提供 u8、u16、u32、u64 的讀寫方法。Fetch 與 Load 都是讀，但裝置可以只接受普通資料讀取。AMO 的讀取部分用 Store 類型檢查。傳回的 MemoryError 由 CPU 按原事件轉成例外。</p>
+<p><code>PhysicalBus</code> 使用區域表。每個區域存 base、size 和端點參照。登記時拒絕零長度、位址回繞與重疊。令 A 是交易起點，W 是寬度。先比較 <code>A &gt;= base</code>、<code>W &lt;= size</code>，再檢查 <code>A - base &lt;= size - W</code>。這種寫法避免先計算 A+W 造成 64 位溢位。</p>
+<div class="source"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/physical_bus.cpp#L24-L33">src/memory/physical_bus.cpp  L24–33 ↗</a><pre><code>const PhysicalBus::Region* PhysicalBus::find_region(std::uint64_t addr, std::uint64_t width) const noexcept {
+    for (const auto&amp; region : regions_) {
+        if (addr &gt;= region.base &amp;&amp; width &lt;= region.size &amp;&amp; addr - region.base &lt;= region.size - width) {
+            return &amp;region;
+        }
+    }
+    return nullptr;
+}
+
+template&lt;class T&gt;</code></pre></div>
+<h2 id="s2"><a href="#s2">本版地址表</a></h2>
+<p>以下用半開區間表示。右端是第一個不在區域內的地址。裝置窗口的大小只限制路由，窗口內還有暫存器級別的規則。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>起點</th>
+<th>排他終點</th>
+<th>端點</th>
+<th>適用模式</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0x00001000</td>
+<td>0x00002000</td>
+<td>Reset ROM，4 KiB</td>
+<td>Firmware</td>
+</tr>
+<tr>
+<td>0x02000000</td>
+<td>0x02010000</td>
+<td>CLINT</td>
+<td>Firmware</td>
+</tr>
+<tr>
+<td>0x0c000000</td>
+<td>0x0c400000</td>
+<td>PLIC</td>
+<td>兩種系統模式</td>
+</tr>
+<tr>
+<td>0x10000000</td>
+<td>0x10000100</td>
+<td>UART，byte 存取</td>
+<td>全部</td>
+</tr>
+<tr>
+<td>0x10001000</td>
+<td>0x10002000</td>
+<td>VirtIO Block，第 0 槽</td>
+<td>掛載磁碟時</td>
+</tr>
+<tr>
+<td>0x10002000</td>
+<td>0x10009000</td>
+<td>其他七個空傳輸槽</td>
+<td>Firmware</td>
+</tr>
+<tr>
+<td>0x20000000</td>
+<td>0x22000000</td>
+<td>32 MiB 唯讀 Flash</td>
+<td>Firmware</td>
+</tr>
+<tr>
+<td>0x80000000</td>
+<td>0x80100000</td>
+<td>1 MiB RAM</td>
+<td>Bare、Workbench</td>
+</tr>
+<tr>
+<td>0x80000000</td>
+<td>0x88000000</td>
+<td>128 MiB RAM</td>
+<td>Direct、Firmware</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>0x80200000</code> 是 RAM 中的核心入口，<code>0x87e00000</code> 是裝置樹的位置，兩者都沒有獨立裝置。</p>
+<div class="widget" data-kind="bus" hidden></div>
+<h2 id="s3"><a href="#s3">位元組如何組回數值</a></h2>
+<p>從 <code>0x80000008</code> 寫入 32 位 <code>0x12345678</code>，Bus 把地址換成 RAM 偏移 8。RAM 依序存 <code>78 56 34 12</code>。同一地址讀 u16 得 <code>0x5678</code>。若改從偏移 9 讀 u16，即使兩個 byte 都存在，仍因自然對齊而失敗。</p>
+<p>RAM 允許取指與資料存取。Rom 只讀，並拒絕 Store 類型的讀取。Flash 使用同一個 Rom 實作，沒有擦除、寫入、磨損或斷電時序模型。</p>
+
+<h2 id="s4"><a href="#s4">端點與除錯器</a></h2>
+<p>MMIO 是用記憶體位址操作裝置。UART 的偏移 0 可以取出下一個接收字元，所以除錯器若用普通 load 掃描整張位址圖，可能改變 Guest 的輸入。<code>Machine::read_ram</code> 只讀 RAM。磁碟 DMA 也只接受 RAM 範圍，但可依描述符寫入。</p>
+
+<h2 id="s5"><a href="#s5">自我檢查</a></h2>
+<p>在裸機模式從 <code>0x800ffffc</code> 讀 8 bytes，會自動先讀 4 bytes 再讀下一個端點嗎？</p>
+<details><summary>展開解答</summary><p>不會。直接交給 Bus 時，完整要求跨出 1 MiB 邊界，得到 AccessFault。若從 CPU 經 MMU 發出，同一地址又不符合 8-byte 對齊，MMU 先報 Misaligned。判斷錯誤要標明觀察層。</p>
+</details>
+<h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/memory/memory_interface.hpp">include/wuwacp/memory/memory_interface.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/physical_bus.cpp">src/memory/physical_bus.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/ram.cpp">src/memory/ram.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/rom.cpp">src/memory/rom.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/bus.cpp">tests/bus.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/ram.cpp">tests/ram.cpp</a></div>
+<nav class="pager"><a href="06-trap.html">← 例外、中斷與返回</a><a href="08-sv39.html">→ Sv39 三層頁表與缺頁</a></nav></article></main>
+<nav class="toc"><b>本章內容</b><a href="#s1">一筆要求需要四種資訊</a><a href="#s2">本版地址表</a><a href="#s3">位元組如何組回數值</a><a href="#s4">端點與除錯器</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
+</body></html>

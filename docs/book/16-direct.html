@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>裝置樹與 Direct Boot · WUWACP 架構與實作</title>
+<link rel="icon" href="../assets/wuwacp-logo.svg">
+<link rel="stylesheet" href="../assets/book.css">
+<script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
+</head><body data-base="../">
+<header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
+<a class="chapters" href="../index.html#contents">全書目錄</a>
+<button id="find">搜尋全書 <kbd>/</kbd></button><a href="https://github.com/johnson931128/WUWACP">GitHub ↗</a></nav></header>
+<dialog><form method="dialog"><input type="search" aria-label="搜尋" placeholder="輸入關鍵字，例如 UART 或頁表" autofocus><button>關閉</button></form><div id="results"></div></dialog>
+<div class="reader">
+<aside><section><h2>機器與指令</h2><a href="01-machine.html"><b>01</b><span>從一台電腦看懂 Machine</span></a>
+<a href="02-hart.html"><b>02</b><span>一條指令的一生</span></a>
+<a href="03-isa.html"><b>03</b><span>整數、分支與壓縮編碼</span></a>
+<a href="04-atomic.html"><b>04</b><span>乘除、原子操作與保留狀態</span></a>
+</section><section><h2>特權與記憶體</h2><a href="05-csr.html"><b>05</b><span>特權模式與 CSR</span></a>
+<a href="06-trap.html"><b>06</b><span>例外、中斷與返回</span></a>
+<a href="07-bus.html"><b>07</b><span>實體匯流排、RAM 與 ROM</span></a>
+<a href="08-sv39.html"><b>08</b><span>Sv39 三層頁表與缺頁</span></a>
+<a href="09-pmp.html"><b>09</b><span>PMP 與實體記憶體保護</span></a>
+</section><section><h2>裝置與資料傳輸</h2><a href="10-uart.html"><b>10</b><span>UART 與終端機</span></a>
+<a href="11-clock.html"><b>11</b><span>虛擬時間、CLINT 與 WFI</span></a>
+<a href="12-plic.html"><b>12</b><span>PLIC 外部中斷仲裁</span></a>
+<a href="13-virtio.html"><b>13</b><span>VirtIO MMIO 與裝置協商</span></a>
+<a href="14-dma.html"><b>14</b><span>Virtqueue、DMA 與磁碟完成</span></a>
+</section><section><h2>載入與開機</h2><a href="15-elf.html"><b>15</b><span>從 ELF 到第一個字元</span></a>
+<a aria-current="page" href="16-direct.html"><b>16</b><span>裝置樹與 Direct Boot</span></a>
+<a href="17-firmware.html"><b>17</b><span>從 Reset ROM 到 WUWAOS</span></a>
+</section><section><h2>操作與查考</h2><a href="18-tools.html"><b>18</b><span>命令列與組語工作臺</span></a>
+<a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
+<a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
+</section></aside><main><article>
+<div class="label">CHAPTER 16　 /　 載入與開機</div><h1>裝置樹與 Direct Boot</h1><p class="lead">核心如何得知可用記憶體、計時頻率與中斷接線？拆開 a1 指向的二進位資料，再跟一次設定期限的 SBI 呼叫。</p>
+<h2 id="s1"><a href="#s1">三類交接資料</a></h2>
+<p>Direct 模式將核心 ELF 載入 128 MiB RAM，頂部 2 MiB 留給裝置樹。以 WUWAOS 為例，PC 為 <code>0x80200000</code>。a0 是 Hart ID 0，a1 是 <code>0x87e00000</code>。這兩個值傳遞「我是誰」與「硬體資訊在哪裡」。第三類資料是 CPU 本身的初始狀態。</p>
+<div class="source"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/machine.cpp#L119-L125">src/machine.cpp  L119–125 ↗</a><pre><code>        hart_.write_register(11, ram_base + dtb_offset);
+        auto &amp;c = hart_.csrs();
+        c.mode = Mode::Supervisor;
+        c.reg[csr_addr::kMedeleg] = 0xb1ff; // Exception delegation, excluding S-mode ECALL.
+        c.reg[csr_addr::kMideleg] = status::supervisor_irqs;
+        c.reg[csr_addr::kMcounteren] = 7;
+    } else {</code></pre></div><p>核心從 S-mode 開始。<code>medeleg=0xb1ff</code> 保留 S ECALL 給上層處理，<code>mideleg=0x222</code> 指派監督者的三種中斷，<code>mcounteren=7</code> 開放三個計數器的下層存取。中斷仍須由核心設定向量和開關。</p>
+
+<h2 id="s2"><a href="#s2">讀一棵攤平的樹</a></h2>
+<p>FDT 是 Flattened Device Tree，DTB 是傳遞它的二進位檔。依 <a href="https://devicetree-specification.readthedocs.io/en/stable/flattened-format.html">DTSpec 二進位格式</a>，欄位使用大端序。從記憶體依序讀到 <code>d0 0d fe ed</code> 代表 magic <code>0xd00dfeed</code>。若直接以 Guest 的 LW 讀取，低位在前會得到 <code>0xedfe0dd0</code>，需轉換端序。</p>
+<div class="source"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/device_tree.cpp#L53-L59">src/device_tree.cpp  L53–59 ↗</a><pre><code>        for (auto v : {0xd00dfeedu, 56 + n + s, 56u, 56 + n, 40u, 17u, 16u, 0u, s, n})
+            word(result, v);
+        result.resize(56);
+        result.insert(result.end(), nodes.begin(), nodes.end());
+        result.insert(result.end(), names.begin(), names.end());
+        return result;
+    }</code></pre></div><p>此處 n 是結構區長度，s 是字串區長度。前 40 bytes 為 header，接著 16 bytes 是結束保留清單的零值對。結構區從 56 開始，使用開始節點、屬性、結束節點與結束標記。屬性名稱以字串表偏移參照。解析時先核對 totalsize，再依區段邊界走訪。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>節點</th>
+<th>關鍵資訊</th>
+<th>消費者</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>memory</td>
+<td>基址 0x80000000，長度 0x08000000</td>
+<td>實體頁配置器</td>
+</tr>
+<tr>
+<td>cpus / cpu@0</td>
+<td>10 MHz、rv64imac_zicsr_zifencei、Sv39</td>
+<td>時間換算、CPU 初始化</td>
+</tr>
+<tr>
+<td>CPU interrupt-controller</td>
+<td>phandle 1</td>
+<td>PLIC、CLINT 的目的端</td>
+</tr>
+<tr>
+<td>plic@c000000</td>
+<td>phandle 2，31 個來源，連到 1 的 IRQ 9</td>
+<td>外部中斷驅動</td>
+</tr>
+<tr>
+<td>uart@10000000</td>
+<td>ns16550a、3686400 Hz、父節點 2 的來源 10</td>
+<td>序列埠驅動</td>
+</tr>
+<tr>
+<td>virtio@10001000</td>
+<td>有磁碟才宣告，父節點 2 的來源 1</td>
+<td>磁碟驅動</td>
+</tr>
+<tr>
+<td>clint@2000000</td>
+<td>僅 Firmware，連到 1 的 IRQ 3 與 7</td>
+<td>M-mode 韌體</td>
+</tr>
+</tbody>
+</table></div>
+<p>phandle 是樹中的識別碼。以 UART 為例，10 是 PLIC 內部來源號，9 是 CPU 的外部中斷原因碼。查表的兩次跳轉說明了為何 <code>scause</code> 不能直接當裝置號。</p>
+
+<h2 id="s3"><a href="#s3">一次 S-mode ECALL</a></h2>
+<p>SBI 是監督者向更高權限環境請求服務的介面。Direct 只提供以下小集合。a7 放擴充編號，a6 放功能號，a0 傳入第一個參數。返回時 a0 放錯誤碼、a1 放結果。</p>
+<div class="source"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/direct_boot.cpp#L4-L20">src/direct_boot.cpp  L4–20 ↗</a><pre><code>void direct_sbi(Hart &amp;h, std::uint64_t &amp;deadline) {
+    constexpr auto base = 0x10u, timer = 0x54494d45u;
+    const auto ext = h.read_register(17), fn = h.read_register(16), arg = h.read_register(10);
+    std::uint64_t error = 0, value = 0;
+    if (ext == base &amp;&amp; fn &lt;= 6) {
+        if (fn == 0)
+            value = 2; // SBI 0.2
+        if (fn == 3)
+            value = arg == base || arg == timer;
+    } else if (ext == timer &amp;&amp; fn == 0)
+        deadline = arg;
+    else
+        error = static_cast&lt;std::uint64_t&gt;(-2);
+    h.write_register(10, error);
+    h.write_register(11, value);
+    h.set_pc(h.pc() + 4);
+}</code></pre></div><p>BASE 的編號是 <code>0x10</code>，功能 0 回傳 2，表示版本 0.2。功能 3 探測 BASE 和 TIME，功能 1、2、4 至 6 回傳零值。TIME 的編號 <code>0x54494d45</code> 對應 ASCII 的 TIME，功能 0 設定絕對期限。其他組合回報 −2。服務結束後 PC 增加 4，U-mode ECALL 仍走 Guest 的例外路徑。</p>
+
+<h2 id="s4"><a href="#s4">自我檢查</a></h2>
+<p>目前時間為 30000 ticks，想在 2 ms 後觸發計時器，a0 應填多少？</p>
+<details><summary>展開解答</summary><p>10 MHz 每毫秒前進 10000 ticks。絕對期限為 30000 + 20000 = 50000。若填 20000 就已經過期。</p>
+</details>
+<h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/device_tree.cpp">src/device_tree.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/device_tree.hpp">include/wuwacp/device_tree.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/direct_boot.cpp">src/direct_boot.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/machine.cpp">src/machine.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/machine_test.cpp">tests/machine_test.cpp</a></div>
+<nav class="pager"><a href="15-elf.html">← 從 ELF 到第一個字元</a><a href="17-firmware.html">→ 從 Reset ROM 到 WUWAOS</a></nav></article></main>
+<nav class="toc"><b>本章內容</b><a href="#s1">三類交接資料</a><a href="#s2">讀一棵攤平的樹</a><a href="#s3">一次 S-mode ECALL</a><a href="#s4">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
+</body></html>

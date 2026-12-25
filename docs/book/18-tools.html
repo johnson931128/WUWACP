@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>命令列與組語工作臺 · WUWACP 架構與實作</title>
+<link rel="icon" href="../assets/wuwacp-logo.svg">
+<link rel="stylesheet" href="../assets/book.css">
+<script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
+</head><body data-base="../">
+<header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
+<a class="chapters" href="../index.html#contents">全書目錄</a>
+<button id="find">搜尋全書 <kbd>/</kbd></button><a href="https://github.com/johnson931128/WUWACP">GitHub ↗</a></nav></header>
+<dialog><form method="dialog"><input type="search" aria-label="搜尋" placeholder="輸入關鍵字，例如 UART 或頁表" autofocus><button>關閉</button></form><div id="results"></div></dialog>
+<div class="reader">
+<aside><section><h2>機器與指令</h2><a href="01-machine.html"><b>01</b><span>從一台電腦看懂 Machine</span></a>
+<a href="02-hart.html"><b>02</b><span>一條指令的一生</span></a>
+<a href="03-isa.html"><b>03</b><span>整數、分支與壓縮編碼</span></a>
+<a href="04-atomic.html"><b>04</b><span>乘除、原子操作與保留狀態</span></a>
+</section><section><h2>特權與記憶體</h2><a href="05-csr.html"><b>05</b><span>特權模式與 CSR</span></a>
+<a href="06-trap.html"><b>06</b><span>例外、中斷與返回</span></a>
+<a href="07-bus.html"><b>07</b><span>實體匯流排、RAM 與 ROM</span></a>
+<a href="08-sv39.html"><b>08</b><span>Sv39 三層頁表與缺頁</span></a>
+<a href="09-pmp.html"><b>09</b><span>PMP 與實體記憶體保護</span></a>
+</section><section><h2>裝置與資料傳輸</h2><a href="10-uart.html"><b>10</b><span>UART 與終端機</span></a>
+<a href="11-clock.html"><b>11</b><span>虛擬時間、CLINT 與 WFI</span></a>
+<a href="12-plic.html"><b>12</b><span>PLIC 外部中斷仲裁</span></a>
+<a href="13-virtio.html"><b>13</b><span>VirtIO MMIO 與裝置協商</span></a>
+<a href="14-dma.html"><b>14</b><span>Virtqueue、DMA 與磁碟完成</span></a>
+</section><section><h2>載入與開機</h2><a href="15-elf.html"><b>15</b><span>從 ELF 到第一個字元</span></a>
+<a href="16-direct.html"><b>16</b><span>裝置樹與 Direct Boot</span></a>
+<a href="17-firmware.html"><b>17</b><span>從 Reset ROM 到 WUWAOS</span></a>
+</section><section><h2>操作與查考</h2><a aria-current="page" href="18-tools.html"><b>18</b><span>命令列與組語工作臺</span></a>
+<a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
+<a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
+</section></aside><main><article>
+<div class="label">CHAPTER 18　 /　 操作與查考</div><h1>命令列與組語工作臺</h1><p class="lead">從一行組語到可觀察的機器快照。選擇合適的前端，理解輸入時機、執行上限與停止原因。</p>
+<h2 id="s1"><a href="#s1">先選擇入口</a></h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>入口</th>
+<th>第一個程式</th>
+<th>預設預算</th>
+<th>適合的問題</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>wuwacp PROGRAM.elf</td>
+<td>裸機 ELF</td>
+<td>100 萬槽</td>
+<td>UART 和斷點是否正常</td>
+</tr>
+<tr>
+<td>wuwacp --direct KERNEL.elf</td>
+<td>S-mode 核心</td>
+<td>1 億槽</td>
+<td>略過韌體後核心能否初始化</td>
+</tr>
+<tr>
+<td>wuwacp --firmware FW.bin</td>
+<td>Reset ROM</td>
+<td>2 億槽</td>
+<td>韌體與磁碟交接是否正常</td>
+</tr>
+<tr>
+<td>wuwacp_workbench IMAGE.bin</td>
+<td>平坦機器碼</td>
+<td>由命令決定</td>
+<td>哪一條指令改了暫存器</td>
+</tr>
+</tbody>
+</table></div>
+<p>CLI 的 ELF 檔上限是 16 MiB。兩種系統模式可以在模式選項之後、檔名前加 <code>--console</code>。此時預設無限執行，Ctrl+] 離開。若另給 <code>--max-steps N</code>，仍以正整數 N 作為執行上限。Direct 可加 <code>--disk IMAGE</code>，Firmware 必須同時提供 <code>--flash IMAGE --disk IMAGE</code>。請為每個執行中的模擬器準備獨立可寫磁碟副本。</p>
+
+<h2 id="s2"><a href="#s2">輸入和輸出的時間線</a></h2>
+<p><code>--rx TEXT</code> 用於可重複的測試。Bare 一次排入整串，受 16 bytes FIFO 容量限制。系統模式分批補入，CLI 每批最多執行 4096 槽。Firmware 的預排輸入會等到觀察到 CPU 離開 M-mode。若正在測試提示符和人機互動，仍應逐次等待 Guest 回應。</p>
+<div class="source"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/main.cpp#L184-L194">src/main.cpp  L184–194 ↗</a><pre><code>        if (!rx_ready &amp;&amp; machine.hart().csrs().mode != wuwacp::Mode::Machine) rx_ready=true;
+        if (system &amp;&amp; !input.empty() &amp;&amp; rx_ready) {
+            auto n = std::min(input.size(), wuwacp::Uart::receive_capacity - machine.rx_pending());
+            if (machine.enqueue_rx({reinterpret_cast&lt;const std::uint8_t *&gt;(input.data()), n}))
+                input.remove_prefix(n);
+        }
+        auto count = unlimited ? 4096u : system ? std::min(4096u, budget) : budget;
+        retired += machine.run(count);
+        if (!unlimited)
+            budget -= count;
+    }</code></pre></div><p>stdout 是 UART，stderr 包含 retired、PC 與停止原因。離開碼 0 可表示裸機斷點或使用者退出，1 是其他裸機 Trap，2 是參數、映像或執行環境錯誤，3 是執行預算耗盡。若 Guest 已進入 shell 並等待輸入，3 也可能是預期結果。</p>
+
+<h2 id="s3"><a href="#s3">組譯器與執行器的分界</a></h2>
+<p>桌面介面需要 Python 3.10 以上、Tkinter 和 GNU RISC-V binutils。組譯工具會在 Host 執行，只開啟可信任的組語檔。Linux 可使用 binutils-riscv64-linux-gnu。若安裝在其他路徑，透過 <code>--tool-prefix</code> 指定含末尾連字號的完整前綴。</p>
+<pre><code class="language-sh">cmake --build build/release --target wuwacp_workbench
+python -m workbench.app --runner build/release/wuwacp_workbench
+</code></pre>
+<ol class="flow"><li>組語與標籤</li><li>as 物件檔</li><li>ld 指派地址</li><li>objcopy 平坦映像</li><li>Runner 快照</li><li>Tk 顯示</li></ol><p>連結腳本把程式放在 <code>0x80000000</code>。objdump 提供指令與原始行對照。Runner 載入 2 bytes 至 960 KiB 的映像，設定 sp 為 <code>0x80100000</code>，留下頂部 64 KiB 給堆疊。這是配置慣例，執行中的程式仍可能把堆疊寫壞。</p>
+<p><img src="../assets/wuwacp-workbench.png" alt="Workbench 編輯區、暫存器和執行控制" /></p>
+
+<h2 id="s4"><a href="#s4">實驗一筆輸入的生命週期</a></h2>
+<ol>
+<li>打開 <a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6/workbench/examples/uart_echo.s">雙字元回送範例</a>，按 Assemble。先觀察 PC 和 sp。</li>
+<li>在 UART RX 送出 BC。逐次 Step，分辨讀 LSR 與讀 RBR 的差異。前者查狀態，後者才消耗資料。</li>
+<li>按 Run，每次最多執行 100000 條。核對 UART TX 的 BC 和斷點。再按 Reset，檢查載入時的 RAM 與暫存器。改過來源需重新組譯。</li>
+</ol>
+<p>若直接啟動 Runner，啟動時先取得 JSON 快照。<code>step</code>、<code>run N</code>、<code>reset</code> 控制執行，<code>rx 4243</code> 排入 B 與 C，<code>memory 80000000</code> 讀取 16 bytes RAM，<code>quit</code> 結束。快照讓前端能比較 PC、暫存器和 UART 輸出，無須自己實作指令。</p>
+
+<h2 id="s5"><a href="#s5">自我檢查</a></h2>
+<p>為什麼 <code>memory 10000000</code> 不適合用來觀察上一筆傳送字元？</p>
+<details><summary>展開解答</summary><p>memory 只讀 RAM。UART 偏移 0 的讀取還會取走 RX 資料，與先前寫入的 TX 無關。應從 TX 面板或快照的 UART 記錄觀察。</p>
+</details>
+<h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/main.cpp">src/main.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/workbench/main.cpp">src/workbench/main.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/workbench/toolchain.py">workbench/toolchain.py</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/workbench/workbench.ld">workbench/workbench.ld</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/workbench/app.py">workbench/app.py</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/workbench_runner_test.py">tests/workbench_runner_test.py</a></div>
+<nav class="pager"><a href="17-firmware.html">← 從 Reset ROM 到 WUWAOS</a><a href="19-lab.html">→ 實驗室︱驗證磁碟開機</a></nav></article></main>
+<nav class="toc"><b>本章內容</b><a href="#s1">先選擇入口</a><a href="#s2">輸入和輸出的時間線</a><a href="#s3">組譯器與執行器的分界</a><a href="#s4">實驗一筆輸入的生命週期</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
+</body></html>

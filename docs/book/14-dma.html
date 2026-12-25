@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Virtqueue、DMA 與磁碟完成 · WUWACP 架構與實作</title>
+<link rel="icon" href="../assets/wuwacp-logo.svg">
+<link rel="stylesheet" href="../assets/book.css">
+<script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
+</head><body data-base="../">
+<header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
+<a class="chapters" href="../index.html#contents">全書目錄</a>
+<button id="find">搜尋全書 <kbd>/</kbd></button><a href="https://github.com/johnson931128/WUWACP">GitHub ↗</a></nav></header>
+<dialog><form method="dialog"><input type="search" aria-label="搜尋" placeholder="輸入關鍵字，例如 UART 或頁表" autofocus><button>關閉</button></form><div id="results"></div></dialog>
+<div class="reader">
+<aside><section><h2>機器與指令</h2><a href="01-machine.html"><b>01</b><span>從一台電腦看懂 Machine</span></a>
+<a href="02-hart.html"><b>02</b><span>一條指令的一生</span></a>
+<a href="03-isa.html"><b>03</b><span>整數、分支與壓縮編碼</span></a>
+<a href="04-atomic.html"><b>04</b><span>乘除、原子操作與保留狀態</span></a>
+</section><section><h2>特權與記憶體</h2><a href="05-csr.html"><b>05</b><span>特權模式與 CSR</span></a>
+<a href="06-trap.html"><b>06</b><span>例外、中斷與返回</span></a>
+<a href="07-bus.html"><b>07</b><span>實體匯流排、RAM 與 ROM</span></a>
+<a href="08-sv39.html"><b>08</b><span>Sv39 三層頁表與缺頁</span></a>
+<a href="09-pmp.html"><b>09</b><span>PMP 與實體記憶體保護</span></a>
+</section><section><h2>裝置與資料傳輸</h2><a href="10-uart.html"><b>10</b><span>UART 與終端機</span></a>
+<a href="11-clock.html"><b>11</b><span>虛擬時間、CLINT 與 WFI</span></a>
+<a href="12-plic.html"><b>12</b><span>PLIC 外部中斷仲裁</span></a>
+<a href="13-virtio.html"><b>13</b><span>VirtIO MMIO 與裝置協商</span></a>
+<a aria-current="page" href="14-dma.html"><b>14</b><span>Virtqueue、DMA 與磁碟完成</span></a>
+</section><section><h2>載入與開機</h2><a href="15-elf.html"><b>15</b><span>從 ELF 到第一個字元</span></a>
+<a href="16-direct.html"><b>16</b><span>裝置樹與 Direct Boot</span></a>
+<a href="17-firmware.html"><b>17</b><span>從 Reset ROM 到 WUWAOS</span></a>
+</section><section><h2>操作與查考</h2><a href="18-tools.html"><b>18</b><span>命令列與組語工作臺</span></a>
+<a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
+<a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
+</section></aside><main><article>
+<div class="label">CHAPTER 14　 /　 裝置與資料傳輸</div><h1>Virtqueue、DMA 與磁碟完成</h1><p class="lead">在紙上組出一筆讀取第 7 號磁區的請求，算出描述符、檔案偏移與完成長度，再追蹤錯誤回報。</p>
+<h2 id="s1"><a href="#s1">三塊共享記憶體</a></h2>
+<p>驅動和裝置交換的是 Guest 實體地址。裝置先確認地址不低於 RAM base，減去基址後再以剩餘空間驗證長度。整個區間通過檢查，才取得限長的 byte span。這是 Guest DMA 與 Host 檔案系統之間的邊界。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>結構</th>
+<th>對齊</th>
+<th>本版存取的最小長度</th>
+<th>N=8</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Descriptor table</td>
+<td>16</td>
+<td>16N</td>
+<td>128 bytes</td>
+</tr>
+<tr>
+<td>Available ring</td>
+<td>2</td>
+<td>4 + 2N</td>
+<td>20 bytes</td>
+</tr>
+<tr>
+<td>Used ring</td>
+<td>4</td>
+<td>4 + 8N</td>
+<td>68 bytes</td>
+</tr>
+</tbody>
+</table></div>
+<p>每個描述符依序有 64 位地址、32 位長度、16 位 flags 和 16 位 next。bit 0 NEXT 表示繼續走，bit 1 WRITE 表示<strong>裝置有權寫入</strong>。讀磁碟時資料緩衝區必須允許裝置寫入，方向要站在裝置這邊判斷。</p>
+
+<h2 id="s2"><a href="#s2">一次成功讀取</a></h2>
+<p>假設描述符表在 <code>0x81000000</code>，可用環在 <code>0x81000100</code>，完成環在 <code>0x81000200</code>。三者互不重疊。設定以下三項，其餘暫時不用。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>索引</th>
+<th>地址</th>
+<th>長度</th>
+<th>flags</th>
+<th>next</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>0x81000400</td>
+<td>16</td>
+<td>1</td>
+<td>1</td>
+<td>type=0、reserved=0、sector=7</td>
+</tr>
+<tr>
+<td>1</td>
+<td>0x81000800</td>
+<td>512</td>
+<td>3</td>
+<td>2</td>
+<td>裝置填入資料</td>
+</tr>
+<tr>
+<td>2</td>
+<td>0x81000c00</td>
+<td>1</td>
+<td>2</td>
+<td>忽略</td>
+<td>裝置填入狀態</td>
+</tr>
+</tbody>
+</table></div>
+<p>驅動把 head=0 放到 available 的 ring[0]，將 idx 由 0 推進到 1，再寫 QueueNotify=0。裝置從描述符 0 走到 2，驗證方向與範圍後，將 Host 檔案位置設成 <code>7 × 512 = 3584</code>。讀入 512 bytes、寫一個成功狀態 byte。used[0].id 為 0，len 為 <strong>513</strong>，used.idx 變成 1。</p>
+<ol class="flow"><li>Driver 發佈 head</li><li>Notify</li><li>驗證鏈與 DMA</li><li>磁區 I/O</li><li>寫 used 與狀態</li><li>通知 PLIC</li></ol>
+<h2 id="s3"><a href="#s3">環為什麼要有兩種索引</a></h2>
+<p><code>cursor</code> 是裝置已消費數量，available.idx 是驅動已發布數量。兩者皆為 16 位。若 cursor=65535 而 idx=1，按 16 位減法還有兩筆。對 N=8 來說，下一個槽位依序是 7、0。若差值大於 N，驅動已經越過可供驗證的範圍。</p>
+<div class="source"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/virtio_block.cpp#L134-L156">src/devices/virtio_block.cpp  L134–156 ↗</a><pre><code>bool VirtioBlock::notify() {
+    const auto n = q_.num;
+    if (q_.desc % 16 || q_.avail % 2 || q_.used % 4)
+        return false;
+    auto table = dma(q_.desc, 16 * n), available = dma(q_.avail, 4 + 2 * n),
+         used = dma(q_.used, 4 + 8 * n);
+    if (table.empty() || available.empty() || used.empty())
+        return false;
+    const auto end = static_cast&lt;std::uint16_t&gt;(get(available, 2, 2));
+    if (static_cast&lt;std::uint16_t&gt;(end - q_.cursor) &gt; n)
+        return false;
+    while (q_.cursor != end) {
+        const auto slot = q_.cursor % n;
+        const auto head = static_cast&lt;unsigned&gt;(get(available, 4 + 2 * slot, 2));
+        const auto length = request(table, head);
+        if (!length)
+            return false;
+        put(used, 4 + 8 * slot, 4, head);
+        put(used, 8 + 8 * slot, 4, length);
+        ++q_.cursor;
+        put(used, 2, 2, q_.cursor);
+        if (!(get(available, 0, 2) &amp; 1))
+            q_.irq |= 1;</code></pre></div><p>本版在 notify 呼叫內同步完成處理。完成後若 available.flags 的低位沒有要求抑制通知，IRQ bit 0 置位。Guest 讀取 used 與狀態後清裝置中斷，再完成 PLIC 的來源。</p>
+
+<h2 id="s4"><a href="#s4">寫入、同步與失敗語意</a></h2>
+<ul>
+<li><strong>OUT，type 1</strong>。裝置讀取 Guest 資料，寫磁碟。成功時只寫狀態 byte，所以完成長度為 1。</li>
+<li><strong>FLUSH，type 4</strong>。需先協商功能，只有 header 與 status。執行 fflush，再依平台呼叫 _commit 或 fsync。這只表示 Host 同步呼叫的結果，沒有做實體拔電測試。</li>
+<li><strong>請求錯誤</strong>。狀態 0 成功、1 I/O 錯誤、2 不支援。總資料長度須非零、整除 512、不超過 128 MiB，並在容量內。</li>
+<li><strong>結構錯誤</strong>。無效地址、循環或越界的鏈、方向不符等可能無法安全回填狀態。裝置設 NEEDS_RESET 和設定變更中斷，不能假裝完成。走訪次數上限是 N。</li>
+</ul>
+
+<h2 id="s5"><a href="#s5">自我檢查</a></h2>
+<p>磁碟大小 16 MiB。從 sector 32767 讀取 1024 bytes，結果如何？</p>
+<details><summary>展開解答</summary><p>總共 32768 個磁區，從最後一個磁區起僅剩一個。兩磁區請求會回 I/O 錯誤。檢查使用「要求數量大於容量減起點」，避免直接相加而溢位。</p>
+</details>
+<h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/virtio_block.cpp">src/devices/virtio_block.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/ram.cpp">src/memory/ram.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/block.cpp">tests/block.cpp</a></div>
+<nav class="pager"><a href="13-virtio.html">← VirtIO MMIO 與裝置協商</a><a href="15-elf.html">→ 從 ELF 到第一個字元</a></nav></article></main>
+<nav class="toc"><b>本章內容</b><a href="#s1">三塊共享記憶體</a><a href="#s2">一次成功讀取</a><a href="#s3">環為什麼要有兩種索引</a><a href="#s4">寫入、同步與失敗語意</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
+</body></html>

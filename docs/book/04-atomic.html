@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>乘除、原子操作與保留狀態 · WUWACP 架構與實作</title>
+<link rel="icon" href="../assets/wuwacp-logo.svg">
+<link rel="stylesheet" href="../assets/book.css">
+<script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
+</head><body data-base="../">
+<header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
+<a class="chapters" href="../index.html#contents">全書目錄</a>
+<button id="find">搜尋全書 <kbd>/</kbd></button><a href="https://github.com/johnson931128/WUWACP">GitHub ↗</a></nav></header>
+<dialog><form method="dialog"><input type="search" aria-label="搜尋" placeholder="輸入關鍵字，例如 UART 或頁表" autofocus><button>關閉</button></form><div id="results"></div></dialog>
+<div class="reader">
+<aside><section><h2>機器與指令</h2><a href="01-machine.html"><b>01</b><span>從一台電腦看懂 Machine</span></a>
+<a href="02-hart.html"><b>02</b><span>一條指令的一生</span></a>
+<a href="03-isa.html"><b>03</b><span>整數、分支與壓縮編碼</span></a>
+<a aria-current="page" href="04-atomic.html"><b>04</b><span>乘除、原子操作與保留狀態</span></a>
+</section><section><h2>特權與記憶體</h2><a href="05-csr.html"><b>05</b><span>特權模式與 CSR</span></a>
+<a href="06-trap.html"><b>06</b><span>例外、中斷與返回</span></a>
+<a href="07-bus.html"><b>07</b><span>實體匯流排、RAM 與 ROM</span></a>
+<a href="08-sv39.html"><b>08</b><span>Sv39 三層頁表與缺頁</span></a>
+<a href="09-pmp.html"><b>09</b><span>PMP 與實體記憶體保護</span></a>
+</section><section><h2>裝置與資料傳輸</h2><a href="10-uart.html"><b>10</b><span>UART 與終端機</span></a>
+<a href="11-clock.html"><b>11</b><span>虛擬時間、CLINT 與 WFI</span></a>
+<a href="12-plic.html"><b>12</b><span>PLIC 外部中斷仲裁</span></a>
+<a href="13-virtio.html"><b>13</b><span>VirtIO MMIO 與裝置協商</span></a>
+<a href="14-dma.html"><b>14</b><span>Virtqueue、DMA 與磁碟完成</span></a>
+</section><section><h2>載入與開機</h2><a href="15-elf.html"><b>15</b><span>從 ELF 到第一個字元</span></a>
+<a href="16-direct.html"><b>16</b><span>裝置樹與 Direct Boot</span></a>
+<a href="17-firmware.html"><b>17</b><span>從 Reset ROM 到 WUWAOS</span></a>
+</section><section><h2>操作與查考</h2><a href="18-tools.html"><b>18</b><span>命令列與組語工作臺</span></a>
+<a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
+<a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
+</section></aside><main><article>
+<div class="label">CHAPTER 04　 /　 機器與指令</div><h1>乘除、原子操作與保留狀態</h1><p class="lead">看清超出 64 位的結果、除以零的規定，以及 Guest 如何在單 Hart 模型上實作同步原語。</p>
+<h2 id="s1"><a href="#s1">乘法為什麼有四種</a></h2>
+<p>兩個 64 位數相乘，完整結果可以佔 128 位。MUL 留下低半部。MULH、MULHU、MULHSU 回傳高半部，分別使用有號乘有號、無號乘無號、有號乘無號。低半部相同並不意味高半部也相同。</p>
+<p>把全一的暫存器乘以 2。若解讀為 −1，128 位乘積是 −2，高 64 位全一。若解讀為 2⁶⁴−1，高 64 位是 1。MULW 則只保留低 32 位再符號擴展。</p>
+
+<h2 id="s2"><a href="#s2">在 Host 執行之前先判斷邊界</a></h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>輸入</th>
+<th>DIV / DIVU 的結果</th>
+<th>REM / REMU 的結果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>除數非零且無溢位</td>
+<td>有號商朝零截斷，無號依整數除法</td>
+<td>被除數減去商乘除數</td>
+</tr>
+<tr>
+<td>除數為 0</td>
+<td>該寬度全一</td>
+<td>原被除數</td>
+</tr>
+<tr>
+<td>最小有號數除以 −1</td>
+<td>原最小值</td>
+<td>0</td>
+</tr>
+</tbody>
+</table></div>
+<p>最後一列只適用有號運算。C++ 的有號除法在這兩個特殊情形不能直接求值。先分支處理，才能讓 Guest 在各種 Host 上得到相同結果。DIVW、DIVUW、REMW、REMUW 即使先做無號運算，最後仍要符號擴展 32 位結果。</p>
+
+<h2 id="s3"><a href="#s3">LR / SC 的握手</a></h2>
+<p><code>lr.w</code> 讀取一個對齊的 word，符號擴展後寫進 rd，同時記住地址。<code>sc.w</code> 嘗試寫回。當保留匹配且寫入成功時 rd=0。沒有匹配時 rd=1，不寫入。D 形式改用 8 bytes。下面是一個加一迴圈，a0 指向可寫且對齊的資料。</p>
+<pre><code class="language-asm">again:
+    lr.w t0, (a0)
+    addi t0, t0, 1
+    sc.w t1, t0, (a0)
+    bnez t1, again
+</code></pre>
+<div class="source"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/executor.cpp#L835-L850">src/cpu/executor.cpp  L835–850 ↗</a><pre><code>        case Opcode::ScW: {
+            if ((rs1_val &amp; 3ULL) != 0) {
+                return TrapInfo{ExceptionCode::StoreAmoAddressMisaligned, rs1_val};
+            }
+            const bool reserved = hart.has_reservation(rs1_val);
+            hart.clear_reservation();
+            if (reserved) {
+                const auto err =
+                    memory.write_u32(rs1_val, static_cast&lt;std::uint32_t&gt;(rs2_val));
+                if (err != MemoryError::None) {
+                    return TrapInfo{map_store_error(err), rs1_val};
+                }
+                hart.write_register(inst.rd, 0ULL);
+            } else {
+                hart.write_register(inst.rd, 1ULL);
+            }</code></pre></div><p>本版以地址記錄單一保留。SC 會消耗保留，Trap 與特權返回也會清除。它沒有建立多 Hart 一致性網路，不能用本實驗推論跨核心的競爭、DMA 失效或前進保證。</p>
+
+<h2 id="s4"><a href="#s4">AMO 的兩個結果</a></h2>
+<p>AMO 先讀舊值，再將操作結果寫回記憶體，最後把舊值交給 rd。假設 RAM 為 10、rs2 為 7，<code>amoadd.w</code> 完成後 RAM=17，rd=10。交換、加法、XOR、AND、OR、有號或無號的 MIN 與 MAX 都有 W/D 形式。W 形式回傳的舊值仍要符號擴展。</p>
+<p>讀取階段也使用 Store 類型做權限判斷。缺少寫入權限的 AMO 應被歸到 Store/AMO fault。裝置端也能靠類型拒絕這種讀取，避免把 UART 接收佇列當作原子變數。</p>
+
+<h2 id="s5"><a href="#s5">自我檢查</a></h2>
+<p>SC 指令把 1 寫入 rd 和發生 Store Page Fault 有何不同？</p>
+<details><summary>展開解答</summary><p>前者是已完成的指令，軟體可分支重試。後者是例外，保存故障 PC，不能用 rd=1 取代錯誤回報。</p>
+</details>
+<h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/executor.cpp">src/cpu/executor.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/hart.cpp">src/cpu/hart.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/cpu_execute_test.cpp">tests/cpu_execute_test.cpp</a></div>
+<nav class="pager"><a href="03-isa.html">← 整數、分支與壓縮編碼</a><a href="05-csr.html">→ 特權模式與 CSR</a></nav></article></main>
+<nav class="toc"><b>本章內容</b><a href="#s1">乘法為什麼有四種</a><a href="#s2">在 Host 執行之前先判斷邊界</a><a href="#s3">LR / SC 的握手</a><a href="#s4">AMO 的兩個結果</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
+</body></html>

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一條指令的一生 · WUWACP 架構與實作</title>
+<link rel="icon" href="../assets/wuwacp-logo.svg">
+<link rel="stylesheet" href="../assets/book.css">
+<script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
+</head><body data-base="../">
+<header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
+<a class="chapters" href="../index.html#contents">全書目錄</a>
+<button id="find">搜尋全書 <kbd>/</kbd></button><a href="https://github.com/johnson931128/WUWACP">GitHub ↗</a></nav></header>
+<dialog><form method="dialog"><input type="search" aria-label="搜尋" placeholder="輸入關鍵字，例如 UART 或頁表" autofocus><button>關閉</button></form><div id="results"></div></dialog>
+<div class="reader">
+<aside><section><h2>機器與指令</h2><a href="01-machine.html"><b>01</b><span>從一台電腦看懂 Machine</span></a>
+<a aria-current="page" href="02-hart.html"><b>02</b><span>一條指令的一生</span></a>
+<a href="03-isa.html"><b>03</b><span>整數、分支與壓縮編碼</span></a>
+<a href="04-atomic.html"><b>04</b><span>乘除、原子操作與保留狀態</span></a>
+</section><section><h2>特權與記憶體</h2><a href="05-csr.html"><b>05</b><span>特權模式與 CSR</span></a>
+<a href="06-trap.html"><b>06</b><span>例外、中斷與返回</span></a>
+<a href="07-bus.html"><b>07</b><span>實體匯流排、RAM 與 ROM</span></a>
+<a href="08-sv39.html"><b>08</b><span>Sv39 三層頁表與缺頁</span></a>
+<a href="09-pmp.html"><b>09</b><span>PMP 與實體記憶體保護</span></a>
+</section><section><h2>裝置與資料傳輸</h2><a href="10-uart.html"><b>10</b><span>UART 與終端機</span></a>
+<a href="11-clock.html"><b>11</b><span>虛擬時間、CLINT 與 WFI</span></a>
+<a href="12-plic.html"><b>12</b><span>PLIC 外部中斷仲裁</span></a>
+<a href="13-virtio.html"><b>13</b><span>VirtIO MMIO 與裝置協商</span></a>
+<a href="14-dma.html"><b>14</b><span>Virtqueue、DMA 與磁碟完成</span></a>
+</section><section><h2>載入與開機</h2><a href="15-elf.html"><b>15</b><span>從 ELF 到第一個字元</span></a>
+<a href="16-direct.html"><b>16</b><span>裝置樹與 Direct Boot</span></a>
+<a href="17-firmware.html"><b>17</b><span>從 Reset ROM 到 WUWAOS</span></a>
+</section><section><h2>操作與查考</h2><a href="18-tools.html"><b>18</b><span>命令列與組語工作臺</span></a>
+<a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
+<a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
+</section></aside><main><article>
+<div class="label">CHAPTER 02　 /　 機器與指令</div><h1>一條指令的一生</h1><p class="lead">從 PC 指向的兩個位元組開始，逐步追蹤取指、解碼、執行與例外。用實際機器碼驗算暫存器變化。</p>
+<h2 id="s1"><a href="#s1">Hart 是什麼</a></h2>
+<p>Hart 是一條能獨立執行指令的硬體執行緒。WUWACP 目前只有 hart 0。它只有一份正在運作的 PC 和 GPR。WUWAOS 可以有多個行程，因為排程器會把暫時不用的暫存器保存到 Guest RAM，稍後再還原。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>名稱</th>
+<th>用途</th>
+<th>追蹤程式時的問題</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PC</td>
+<td>下一次要取指的位置</td>
+<td>這次跳轉的目標在哪裡？</td>
+</tr>
+<tr>
+<td>x0 / zero</td>
+<td>永遠讀到零，寫入忽略</td>
+<td>這條指令仍會產生其他副作用嗎？</td>
+</tr>
+<tr>
+<td>x1 / ra、x2 / sp</td>
+<td>返回地址與堆疊指標</td>
+<td>函式如何返回，區域資料放在哪裡？</td>
+</tr>
+<tr>
+<td>x5–x7 / t0–t2</td>
+<td>暫存值</td>
+<td>哪個暫存器存裝置地址？</td>
+</tr>
+<tr>
+<td>x10–x17 / a0–a7</td>
+<td>參數與回傳值</td>
+<td>是一般函式呼叫、開機交接，還是 ECALL？</td>
+</tr>
+</tbody>
+</table></div>
+
+<h2 id="s2"><a href="#s2">先讀 16 位元的原因</a></h2>
+<p>PC 必須是偶數。因為支援 C 壓縮指令，硬體先呼叫 <code>read_u16(PC, Fetch)</code>。低兩位不為 <code>11</code> 時，使用 16 位解碼器。其餘路徑再讀 PC+2 的半字，組成 <code>raw = low | (high &lt;&lt; 16)</code>，交給 32 位解碼器。本版本不支援更長指令。</p>
+<ol class="flow"><li>PC 與對齊檢查</li><li>讀低 16 位</li><li>必要時讀高 16 位</li><li>建立 DecodedInstruction</li><li>執行與更新 PC</li></ol><p>以 <code>PC = 0x1ffe</code> 為例，下一頁從 <code>0x2000</code> 開始。如果此處是 16 位指令，下一頁尚未映射也可以完成這一步。如果是 32 位指令，讀第二個半字時可能缺頁。此時原指令地址是 <code>0x1ffe</code>，故障地址是 <code>0x2000</code>。兩個數值都必須保留下來。</p>
+<div class="source"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/hart.cpp#L131-L145">src/cpu/hart.cpp  L131–145 ↗</a><pre><code>        const std::uint64_t high_addr = fetch_pc + 2ULL;
+        const auto high_half = memory.read_u16(high_addr, AccessType::Fetch);
+        if (!high_half.ok()) {
+            clear_reservation();
+            return make_trap_result(
+                fetch_pc,
+                0,
+                0,
+                std::nullopt,
+                TrapInfo{map_fetch_error(high_half.error), high_addr}
+            );
+        }
+
+        raw = static_cast&lt;std::uint32_t&gt;(low_half.value) |
+              (static_cast&lt;std::uint32_t&gt;(high_half.value) &lt;&lt; 16);</code></pre></div>
+<h2 id="s3"><a href="#s3">拆解 ADDI</a></h2>
+<p>機器碼 <code>0x02a00513</code> 以小端序存成 <code>13 05 a0 02</code>。依 I 型格式，低 7 位是 opcode，接著是目的暫存器 rd、功能碼 funct3、來源 rs1 與 12 位立即數。將立即數從 12 位符號擴展到 64 位後加到來源值，最後只留下 64 位。</p>
+<div class="widget" data-kind="addi" hidden></div><p><code>addi a0, zero, 42</code> 的 rs1 是 x0，輸入必然為零。若 PC 原本是 <code>0x80000000</code>，成功後 x10 變成 <code>0x2a</code>，PC 變成 <code>0x80000004</code>。把 rd 換成 x0 時，指令仍然完成，PC 照常前進。</p>
+
+<h2 id="s4"><a href="#s4">取指以後的共同介面</a></h2>
+<p><code>DecodedInstruction</code> 把原始位元轉成操作碼、暫存器欄位、立即數、長度等。16 位與 32 位的同義操作可以交給同一個 executor。長度仍取原始編碼，否則壓縮指令每次都會多跳兩個位元組。</p>
+<p><code>StepResult</code> 帶回指令原 PC、raw、長度、可用的解碼資料、狀態和可選 Trap。取指還沒讀全便失敗時，不能把 raw 的零當成從 RAM 讀到的非法編碼。例外入口由 Machine 在這一步之後決定。</p>
+
+<h2 id="s5"><a href="#s5">自我檢查</a></h2>
+<p>若把 <code>lw x0,0(t0)</code> 的寫回丟棄，可以連讀取都略過嗎？</p>
+<details><summary>展開解答</summary><p>不行。讀取仍可能引發地址錯誤、缺頁或裝置副作用。x0 的不變量只限制暫存器寫回。</p>
+</details>
+<h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/hart.cpp">src/cpu/hart.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/hart.hpp">include/wuwacp/cpu/hart.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/decoder.cpp">src/cpu/decoder.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/decoder.hpp">include/wuwacp/cpu/decoder.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/cpu_state_test.cpp">tests/cpu_state_test.cpp</a></div>
+<nav class="pager"><a href="01-machine.html">← 從一台電腦看懂 Machine</a><a href="03-isa.html">→ 整數、分支與壓縮編碼</a></nav></article></main>
+<nav class="toc"><b>本章內容</b><a href="#s1">Hart 是什麼</a><a href="#s2">先讀 16 位元的原因</a><a href="#s3">拆解 ADDI</a><a href="#s4">取指以後的共同介面</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
+</body></html>

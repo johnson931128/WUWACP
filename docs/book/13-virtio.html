@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VirtIO MMIO 與裝置協商 · WUWACP 架構與實作</title>
+<link rel="icon" href="../assets/wuwacp-logo.svg">
+<link rel="stylesheet" href="../assets/book.css">
+<script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
+</head><body data-base="../">
+<header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
+<a class="chapters" href="../index.html#contents">全書目錄</a>
+<button id="find">搜尋全書 <kbd>/</kbd></button><a href="https://github.com/johnson931128/WUWACP">GitHub ↗</a></nav></header>
+<dialog><form method="dialog"><input type="search" aria-label="搜尋" placeholder="輸入關鍵字，例如 UART 或頁表" autofocus><button>關閉</button></form><div id="results"></div></dialog>
+<div class="reader">
+<aside><section><h2>機器與指令</h2><a href="01-machine.html"><b>01</b><span>從一台電腦看懂 Machine</span></a>
+<a href="02-hart.html"><b>02</b><span>一條指令的一生</span></a>
+<a href="03-isa.html"><b>03</b><span>整數、分支與壓縮編碼</span></a>
+<a href="04-atomic.html"><b>04</b><span>乘除、原子操作與保留狀態</span></a>
+</section><section><h2>特權與記憶體</h2><a href="05-csr.html"><b>05</b><span>特權模式與 CSR</span></a>
+<a href="06-trap.html"><b>06</b><span>例外、中斷與返回</span></a>
+<a href="07-bus.html"><b>07</b><span>實體匯流排、RAM 與 ROM</span></a>
+<a href="08-sv39.html"><b>08</b><span>Sv39 三層頁表與缺頁</span></a>
+<a href="09-pmp.html"><b>09</b><span>PMP 與實體記憶體保護</span></a>
+</section><section><h2>裝置與資料傳輸</h2><a href="10-uart.html"><b>10</b><span>UART 與終端機</span></a>
+<a href="11-clock.html"><b>11</b><span>虛擬時間、CLINT 與 WFI</span></a>
+<a href="12-plic.html"><b>12</b><span>PLIC 外部中斷仲裁</span></a>
+<a aria-current="page" href="13-virtio.html"><b>13</b><span>VirtIO MMIO 與裝置協商</span></a>
+<a href="14-dma.html"><b>14</b><span>Virtqueue、DMA 與磁碟完成</span></a>
+</section><section><h2>載入與開機</h2><a href="15-elf.html"><b>15</b><span>從 ELF 到第一個字元</span></a>
+<a href="16-direct.html"><b>16</b><span>裝置樹與 Direct Boot</span></a>
+<a href="17-firmware.html"><b>17</b><span>從 Reset ROM 到 WUWAOS</span></a>
+</section><section><h2>操作與查考</h2><a href="18-tools.html"><b>18</b><span>命令列與組語工作臺</span></a>
+<a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
+<a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
+</section></aside><main><article>
+<div class="label">CHAPTER 13　 /　 裝置與資料傳輸</div><h1>VirtIO MMIO 與裝置協商</h1><p class="lead">先從軟體如何找到磁碟開始，逐一設定功能位元、佇列大小和三塊共享記憶體，直到驅動能送出第一筆要求。</p>
+<h2 id="s1"><a href="#s1">裝置與傳輸協定分工</a></h2>
+<p>VirtIO 定義驅動和虛擬裝置溝通的規則。這裡用 MMIO 暫存器做識別、配置與通知，用 Guest RAM 的 split virtqueue 傳送大量資料。Block 裝置解讀磁區。WUFS 的檔案名稱、目錄與日誌仍由 Guest 自己解讀。</p>
+<p>實機型態可不同。本平台使用現代 MMIO version 2、單一 split queue、最多 128 個直接描述符。第 0 槽基址 <code>0x10001000</code>，每槽間距 0x1000。Firmware 還映射七個空槽。它們回傳識別字和版本，但裝置 ID 是零。這讓 Flash Loader 能掃過所有槽位。</p>
+
+<h2 id="s2"><a href="#s2">暫存器契約</a></h2>
+<p>全部是相對槽位的 32 位偏移。欄位中的高低兩半各自佔一個 word。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>偏移</th>
+<th>欄位</th>
+<th>本版內容或行為</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0x000、004、008、00c</td>
+<td>Magic、Version、DeviceID、VendorID</td>
+<td>0x74726976、2、2、0x41575557</td>
+</tr>
+<tr>
+<td>0x010、014</td>
+<td>DeviceFeatures、Sel</td>
+<td>選 0 讀 bit 9 FLUSH，選 1 讀 bit 0 VERSION_1</td>
+</tr>
+<tr>
+<td>0x020、024</td>
+<td>DriverFeatures、Sel</td>
+<td>寫回同意採用的各半功能</td>
+</tr>
+<tr>
+<td>0x030、034、038</td>
+<td>QueueSel、NumMax、Num</td>
+<td>選第 0 個佇列，讀上限，寫實際長度 N</td>
+</tr>
+<tr>
+<td>0x044、050</td>
+<td>QueueReady、QueueNotify</td>
+<td>宣告配置完成，寫佇列編號 0 通知</td>
+</tr>
+<tr>
+<td>0x060、064</td>
+<td>InterruptStatus、InterruptACK</td>
+<td>讀原因，對應位寫 1 清除</td>
+</tr>
+<tr>
+<td>0x070</td>
+<td>Status</td>
+<td>握手狀態，寫零重置</td>
+</tr>
+<tr>
+<td>0x080、084</td>
+<td>QueueDesc</td>
+<td>描述符表的實體地址</td>
+</tr>
+<tr>
+<td>0x090、094</td>
+<td>QueueDriver</td>
+<td>可用環的實體地址</td>
+</tr>
+<tr>
+<td>0x0a0、0a4</td>
+<td>QueueDevice</td>
+<td>完成環的實體地址</td>
+</tr>
+<tr>
+<td>0x100、104</td>
+<td>Capacity</td>
+<td>低、高半合成磁區數，每區 512 bytes</td>
+</tr>
+</tbody>
+</table></div>
+
+<h2 id="s3"><a href="#s3">逐步完成握手</a></h2>
+<ol class="flow"><li>0 重置</li><li>1 ACKNOWLEDGE</li><li>3 DRIVER</li><li>11 FEATURES_OK</li><li>設定佇列</li><li>15 DRIVER_OK</li></ol><p>這張圖的狀態值都是十進位。驅動通常先寫 0 並等讀回 0，接著累加 ACKNOWLEDGE 與 DRIVER。讀裝置功能後，驅動在高半寫 1 表示 VERSION_1，在低半可寫 <code>0x200</code> 接受 FLUSH。設定 FEATURES_OK 後要讀回確認。本版不接受未知低半位元或缺少高半的版本位。</p>
+<p>以 N=8 為例，設定 QueueNum、三個地址的低高半，最後 QueueReady=1。N 必須非零、是 2 的次方且不超過上限。地址對齊與範圍會在 notify 時檢查。驅動最後加入 DRIVER_OK。若佇列已 ready，本版不再接受任意覆寫其大小或地址。</p>
+<div class="source"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/virtio_block.cpp#L100-L104">src/devices/virtio_block.cpp  L100–104 ↗</a><pre><code>        q_.status |= v &amp; 0x8f;
+        if (q_.high != 1 || (q_.low &amp; ~flush_feature) || (q_.status &amp; 3) != 3)
+            q_.status &amp;= ~features_ok;
+        if (!(q_.status &amp; features_ok))
+            q_.status &amp;= ~driver_ok;</code></pre></div>
+<h2 id="s4"><a href="#s4">為何要重置兩次</a></h2>
+<p>開機期間 Flash Loader 與核心會先後接手同一顆磁碟。前者在自己的工作 RAM 建描述符。核心若沿用舊 descriptor address，就可能將結果寫入已改作他用的 RAM。重置可清除游標、功能選擇、IRQ 和共享地址，磁碟檔案內容不會跟著歸零。</p>
+<p>本端點只是 VirtIO 1.2 的一部分。未協商 packed ring、indirect descriptors 或多佇列。寄存器 handshake 成功並不表示任意驅動送來的描述符排列都能被處理。</p>
+
+<h2 id="s5"><a href="#s5">自我檢查</a></h2>
+<p>讀到 Magic 和 Version 都正確，是否已找到唯一的磁碟？</p>
+<details><summary>展開解答</summary><p>還要讀 DeviceID。空槽回 0，Block 為 2。這一版 WUWAOS Flash Loader 要掃描八槽並確認只有一顆符合條件的裝置。</p>
+</details>
+<h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/virtio_block.cpp">src/devices/virtio_block.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/devices/virtio_block.hpp">include/wuwacp/devices/virtio_block.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/devices/mmio.hpp">include/wuwacp/devices/mmio.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/device_tree.cpp">src/device_tree.cpp</a></div>
+<nav class="pager"><a href="12-plic.html">← PLIC 外部中斷仲裁</a><a href="14-dma.html">→ Virtqueue、DMA 與磁碟完成</a></nav></article></main>
+<nav class="toc"><b>本章內容</b><a href="#s1">裝置與傳輸協定分工</a><a href="#s2">暫存器契約</a><a href="#s3">逐步完成握手</a><a href="#s4">為何要重置兩次</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
+</body></html>

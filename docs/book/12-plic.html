@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PLIC 外部中斷仲裁 · WUWACP 架構與實作</title>
+<link rel="icon" href="../assets/wuwacp-logo.svg">
+<link rel="stylesheet" href="../assets/book.css">
+<script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
+</head><body data-base="../">
+<header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
+<a class="chapters" href="../index.html#contents">全書目錄</a>
+<button id="find">搜尋全書 <kbd>/</kbd></button><a href="https://github.com/johnson931128/WUWACP">GitHub ↗</a></nav></header>
+<dialog><form method="dialog"><input type="search" aria-label="搜尋" placeholder="輸入關鍵字，例如 UART 或頁表" autofocus><button>關閉</button></form><div id="results"></div></dialog>
+<div class="reader">
+<aside><section><h2>機器與指令</h2><a href="01-machine.html"><b>01</b><span>從一台電腦看懂 Machine</span></a>
+<a href="02-hart.html"><b>02</b><span>一條指令的一生</span></a>
+<a href="03-isa.html"><b>03</b><span>整數、分支與壓縮編碼</span></a>
+<a href="04-atomic.html"><b>04</b><span>乘除、原子操作與保留狀態</span></a>
+</section><section><h2>特權與記憶體</h2><a href="05-csr.html"><b>05</b><span>特權模式與 CSR</span></a>
+<a href="06-trap.html"><b>06</b><span>例外、中斷與返回</span></a>
+<a href="07-bus.html"><b>07</b><span>實體匯流排、RAM 與 ROM</span></a>
+<a href="08-sv39.html"><b>08</b><span>Sv39 三層頁表與缺頁</span></a>
+<a href="09-pmp.html"><b>09</b><span>PMP 與實體記憶體保護</span></a>
+</section><section><h2>裝置與資料傳輸</h2><a href="10-uart.html"><b>10</b><span>UART 與終端機</span></a>
+<a href="11-clock.html"><b>11</b><span>虛擬時間、CLINT 與 WFI</span></a>
+<a aria-current="page" href="12-plic.html"><b>12</b><span>PLIC 外部中斷仲裁</span></a>
+<a href="13-virtio.html"><b>13</b><span>VirtIO MMIO 與裝置協商</span></a>
+<a href="14-dma.html"><b>14</b><span>Virtqueue、DMA 與磁碟完成</span></a>
+</section><section><h2>載入與開機</h2><a href="15-elf.html"><b>15</b><span>從 ELF 到第一個字元</span></a>
+<a href="16-direct.html"><b>16</b><span>裝置樹與 Direct Boot</span></a>
+<a href="17-firmware.html"><b>17</b><span>從 Reset ROM 到 WUWAOS</span></a>
+</section><section><h2>操作與查考</h2><a href="18-tools.html"><b>18</b><span>命令列與組語工作臺</span></a>
+<a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
+<a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
+</section></aside><main><article>
+<div class="label">CHAPTER 12　 /　 裝置與資料傳輸</div><h1>PLIC 外部中斷仲裁</h1><p class="lead">UART 與磁碟共用一條監督者外部中斷通知。用兩個競爭來源說明優先序、門檻、領取與完成。</p>
+<h2 id="s1"><a href="#s1">中斷號有兩個層次</a></h2>
+<p>磁碟是來源 1，UART 是來源 10。兩者都進入 PLIC（平台層級中斷控制器）。PLIC 向 Hart 送出的是 SEIP，CPU 進入 S 外部中斷時 scause 低位是 9。核心需再讀 claim 才知道來源編號。看到 9 不代表裝置 9 發出了中斷。</p>
+<p>本版只有一個 supervisor context。context 是一組獨立的使能和門檻設定。裝置樹用 <code>interrupts-extended = &lt;1 9&gt;</code> 表示 phandle 1 的 CPU 中斷控制器接受第 9 類通知。</p>
+
+<h2 id="s2"><a href="#s2">依位址操作仲裁器</a></h2>
+<p>基址 <code>0x0c000000</code>，以下偏移均用對齊的 32 位資料操作。ID 0 表示沒有可領取的來源。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>偏移</th>
+<th>名稱</th>
+<th>語意</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>4 × id</td>
+<td>Priority</td>
+<td>ID 1–31，值 0–7，0 表示停用優先序</td>
+</tr>
+<tr>
+<td>0x1000</td>
+<td>Pending</td>
+<td>每個 bit 對應一個尚未領取的 ID</td>
+</tr>
+<tr>
+<td>0x2000</td>
+<td>Enable</td>
+<td>允許此 context 看到哪些 ID，bit 0 忽略</td>
+</tr>
+<tr>
+<td>0x200000</td>
+<td>Threshold</td>
+<td>最高優先序必須嚴格大於此值才送通知</td>
+</tr>
+<tr>
+<td>0x200004</td>
+<td>Claim / Complete</td>
+<td>讀取領取一項，寫回 ID 完成處理</td>
+</tr>
+</tbody>
+</table></div>
+
+<h2 id="s3"><a href="#s3">同時有兩台裝置要求服務</a></h2>
+<p>假設 Enable=0x402，即 bit 1 和 bit 10。兩條線都拉高，兩者優先序相同且非零，先挑 ID 較小的磁碟。若把 UART 調高，則由 UART 先被領取。改變下方門檻，觀察通知與 claim 的差異。</p>
+<div class="widget" data-kind="plic" hidden></div><div class="source"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/plic.cpp#L17-L28">src/devices/plic.cpp  L17–28 ↗</a><pre><code>unsigned Plic::select() const {
+    unsigned best = 0;
+    for (auto bits = pending_ &amp; enabled_; bits; bits &amp;= bits - 1) {
+        const auto id = std::countr_zero(bits);
+        if (priority_[id] &gt; priority_[best])
+            best = id;
+    }
+    return best;
+}
+bool Plic::asserted() const { return priority_[select()] &gt; threshold_; }
+std::uint32_t Plic::read(std::uint32_t a) {
+    if (a &lt; 128)</code></pre></div>
+<h2 id="s4"><a href="#s4">一次完整中斷的時序</a></h2>
+<ol>
+<li>裝置拉高來源線。PLIC 記錄 pending。來源線降回低電位不會自行取消已鎖存的要求。</li>
+<li>從 pending 且 enabled 的集合選出最高非零優先序。超過門檻時，Machine 將 SEIP 放入 mip。</li>
+<li>Hart 依委派、sie 與身分決定是否進入 Trap。讀 claim 時，PLIC 清該 pending 並記住已領取。</li>
+<li>驅動操作來源裝置。例如從 UART 排空接收資料，或寫 VirtIO INTERRUPT_ACK。</li>
+<li>把 ID 寫回 complete。若來源仍高，要求可以再次進入 pending。</li>
+</ol>
+<p>若缺少第 4 步，可能一直重進中斷。若缺少第 5 步，同一來源可能無法再次被領取。兩個錯誤的症狀相反。診斷時先核對 Guest 的 claims、handled、spurious，再看裝置是否還有未清事件。</p>
+
+<h2 id="s5"><a href="#s5">自我檢查</a></h2>
+<p>最高優先序與 threshold 都為 2。此時輪詢 claim 能得到 ID 嗎？</p>
+<details><summary>展開解答</summary><p>可以。門檻控制通知，claim 不受其限制。仍須有啟用且優先序大於零的待處理來源。這是輪詢 claim 與等待外部 Trap 的重要差別。</p>
+</details>
+<h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/plic.cpp">src/devices/plic.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/devices/plic.hpp">include/wuwacp/devices/plic.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/devices/mmio.hpp">include/wuwacp/devices/mmio.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/trap.cpp">src/cpu/trap.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/plic.cpp">tests/plic.cpp</a></div>
+<nav class="pager"><a href="11-clock.html">← 虛擬時間、CLINT 與 WFI</a><a href="13-virtio.html">→ VirtIO MMIO 與裝置協商</a></nav></article></main>
+<nav class="toc"><b>本章內容</b><a href="#s1">中斷號有兩個層次</a><a href="#s2">依位址操作仲裁器</a><a href="#s3">同時有兩台裝置要求服務</a><a href="#s4">一次完整中斷的時序</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
+</body></html>

@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>例外、中斷與返回 · WUWACP 架構與實作</title>
+<link rel="icon" href="../assets/wuwacp-logo.svg">
+<link rel="stylesheet" href="../assets/book.css">
+<script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
+</head><body data-base="../">
+<header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
+<a class="chapters" href="../index.html#contents">全書目錄</a>
+<button id="find">搜尋全書 <kbd>/</kbd></button><a href="https://github.com/johnson931128/WUWACP">GitHub ↗</a></nav></header>
+<dialog><form method="dialog"><input type="search" aria-label="搜尋" placeholder="輸入關鍵字，例如 UART 或頁表" autofocus><button>關閉</button></form><div id="results"></div></dialog>
+<div class="reader">
+<aside><section><h2>機器與指令</h2><a href="01-machine.html"><b>01</b><span>從一台電腦看懂 Machine</span></a>
+<a href="02-hart.html"><b>02</b><span>一條指令的一生</span></a>
+<a href="03-isa.html"><b>03</b><span>整數、分支與壓縮編碼</span></a>
+<a href="04-atomic.html"><b>04</b><span>乘除、原子操作與保留狀態</span></a>
+</section><section><h2>特權與記憶體</h2><a href="05-csr.html"><b>05</b><span>特權模式與 CSR</span></a>
+<a aria-current="page" href="06-trap.html"><b>06</b><span>例外、中斷與返回</span></a>
+<a href="07-bus.html"><b>07</b><span>實體匯流排、RAM 與 ROM</span></a>
+<a href="08-sv39.html"><b>08</b><span>Sv39 三層頁表與缺頁</span></a>
+<a href="09-pmp.html"><b>09</b><span>PMP 與實體記憶體保護</span></a>
+</section><section><h2>裝置與資料傳輸</h2><a href="10-uart.html"><b>10</b><span>UART 與終端機</span></a>
+<a href="11-clock.html"><b>11</b><span>虛擬時間、CLINT 與 WFI</span></a>
+<a href="12-plic.html"><b>12</b><span>PLIC 外部中斷仲裁</span></a>
+<a href="13-virtio.html"><b>13</b><span>VirtIO MMIO 與裝置協商</span></a>
+<a href="14-dma.html"><b>14</b><span>Virtqueue、DMA 與磁碟完成</span></a>
+</section><section><h2>載入與開機</h2><a href="15-elf.html"><b>15</b><span>從 ELF 到第一個字元</span></a>
+<a href="16-direct.html"><b>16</b><span>裝置樹與 Direct Boot</span></a>
+<a href="17-firmware.html"><b>17</b><span>從 Reset ROM 到 WUWAOS</span></a>
+</section><section><h2>操作與查考</h2><a href="18-tools.html"><b>18</b><span>命令列與組語工作臺</span></a>
+<a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
+<a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
+</section></aside><main><article>
+<div class="label">CHAPTER 06　 /　 特權與記憶體</div><h1>例外、中斷與返回</h1><p class="lead">從一次 U-mode ECALL 走到 SRET，再比較計時器的向量入口。學會讀取原因碼，找出誰該調整返回 PC。</p>
+<h2 id="s1"><a href="#s1">兩條路匯入相同入口</a></h2>
+<p>同步例外是目前指令造成的事件，例如非法編碼。非同步中斷由裝置或軟體設為待處理，Machine 在下一次取指前評估。以 64 位 cause 表示時，bit 63 是中斷標誌，剩下的位元表示事件編號。同步的 5 是讀取存取錯誤，中斷的 5 是監督者計時器，不能只印低位。</p>
+<ol class="flow"><li>判斷事件</li><li>委派至 M 或 S</li><li>儲存 EPC、cause、tval</li><li>更新狀態並跳到向量</li><li>軟體處理後 xRET</li></ol>
+<h2 id="s2"><a href="#s2">選擇目標與入口</a></h2>
+<p>M 執行中發生的事件不往下委派。其餘同步事件查 medeleg，非同步查 mideleg。中斷還要先滿足 <code>mip &amp; mie</code>。目標高於當前權限時可進入；目標與當前相同需對應的 xIE；目標低於當前則等待。本版從 MEI、MSI、MTI、SEI、SSI、STI 依序挑第一個合格者。</p>
+<p><code>x</code> 在 xepc、xstatus 等名稱代表所選權限。xTVEC 低兩位為模式，其餘為 BASE。Direct 向量一律進 BASE。Vectored 模式只對中斷使用 <code>BASE + 4 × code</code>，同步例外仍進 BASE。這裡的 Direct 是向量模式，與 CLI 的 Direct Boot 獨立。</p>
+<div class="source"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/trap.cpp#L24-L44">src/cpu/trap.cpp  L24–44 ↗</a><pre><code>void Hart::enter_trap(std::uint64_t cause, std::uint64_t value) {
+    waiting = false;
+    auto &amp;c = csrs();
+    auto &amp;s = c.reg[csr_addr::kMstatus];
+    const bool interrupt = cause &gt;&gt; 63;
+    const auto code = cause &amp; ~(1ULL &lt;&lt; 63);
+    const bool delegated = c.mode != Mode::Machine &amp;&amp; code &lt; 64 &amp;&amp;
+                           ((c.reg[interrupt ? csr_addr::kMideleg : csr_addr::kMedeleg] &gt;&gt; code) &amp; 1);
+
+    c.reg[delegated ? csr_addr::kSepc : csr_addr::kMepc] = pc() &amp; ~1ULL;
+    c.reg[delegated ? csr_addr::kScause : csr_addr::kMcause] = cause;
+    c.reg[delegated ? csr_addr::kStval : csr_addr::kMtval] = value;
+    if (delegated) {
+        s = (s &amp; ~(status::spie | status::sie | status::spp)) | ((s &amp; status::sie) &lt;&lt; 4) |
+            (c.mode == Mode::Supervisor ? status::spp : 0);
+        c.mode = Mode::Supervisor;
+    } else {
+        s = (s &amp; ~(status::mpie | status::mie | status::mpp)) | ((s &amp; status::mie) &lt;&lt; 4) |
+            (static_cast&lt;unsigned&gt;(c.mode) &lt;&lt; 11);
+        c.mode = Mode::Machine;
+    }</code></pre></div>
+<h2 id="s3"><a href="#s3">手算 U → S → U</a></h2>
+<p>假設目前為 U，PC=0x400124，medeleg 已授權 bit 8，stvec=0x80201001，SIE 先前為 1。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>時刻</th>
+<th>狀態變化</th>
+<th>原因</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>執行 ECALL</td>
+<td>sepc=0x400124，scause=8，stval=0</td>
+<td>U 的環境呼叫是同步事件</td>
+</tr>
+<tr>
+<td>入口</td>
+<td>SPP=0，SPIE=1，SIE=0，PC=0x80201000</td>
+<td>保存前一身分與開關，進 S</td>
+</tr>
+<tr>
+<td>核心完成服務</td>
+<td>Guest 將 sepc 改為 0x400128</td>
+<td>ECALL 長 4 bytes，軟體選擇略過</td>
+</tr>
+<tr>
+<td>SRET</td>
+<td>PC=0x400128，身分 U，SIE=1，SPIE=1，SPP=0</td>
+<td>恢復先前狀態</td>
+</tr>
+</tbody>
+</table></div>
+<p>如果是計時器中斷 5，向量入口會是 <code>0x80201014</code>。若是缺頁，修補頁表後一般保留 sepc，讓原指令重試。盲目對任何例外都加 4，會漏掉尚未完成的操作，也會破壞壓縮指令的邊界。</p>
+<p>MRET 使用 MPP、MPIE 與 mepc，只有 M 可執行。SRET 在 U 非法，S 中還受 TSR 限制。返回到低於 M 的身分時清 MPRV。這裡的返回只處理架構控制狀態，Guest 仍要恢復通用暫存器。</p>
+
+<h2 id="s4"><a href="#s4">原因碼速查</a></h2>
+<p>以下是中斷旗標為 1 時的編號，按本版仲裁順序排列。編號也對應 mip 與 mie 的位元位置。仲裁器認得一個編號，不代表平台一定有接上這條線。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>編號</th>
+<th>縮寫</th>
+<th>來源與接線</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>11</td>
+<td>MEI</td>
+<td>機器外部中斷，本版 PLIC 僅連 S</td>
+</tr>
+<tr>
+<td>3</td>
+<td>MSI</td>
+<td>機器軟體中斷，Firmware 的 CLINT msip</td>
+</tr>
+<tr>
+<td>7</td>
+<td>MTI</td>
+<td>機器計時器，CLINT 的 mtime 與 mtimecmp 比較</td>
+</tr>
+<tr>
+<td>9</td>
+<td>SEI</td>
+<td>監督者外部中斷，PLIC 匯集磁碟與 UART</td>
+</tr>
+<tr>
+<td>1</td>
+<td>SSI</td>
+<td>監督者軟體中斷</td>
+</tr>
+<tr>
+<td>5</td>
+<td>STI</td>
+<td>監督者計時器，Direct 計時器或韌體轉送</td>
+</tr>
+</tbody>
+</table></div>
+<p>中斷旗標為 0 時改查下表。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>事件</th>
+<th>取指</th>
+<th>讀取</th>
+<th>寫入或 AMO</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>未對齊</td>
+<td>0</td>
+<td>4</td>
+<td>6</td>
+</tr>
+<tr>
+<td>Access Fault</td>
+<td>1</td>
+<td>5</td>
+<td>7</td>
+</tr>
+<tr>
+<td>Page Fault</td>
+<td>12</td>
+<td>13</td>
+<td>15</td>
+</tr>
+</tbody>
+</table></div>
+<p>另有非法指令 2、斷點 3、U/S/M ECALL 8/9/11。非法指令可從 tval 看編碼，地址類錯誤可看故障地址。Workbench 停在原指令，Firmware 模式則執行韌體或核心的入口程式。</p>
+
+<h2 id="s5"><a href="#s5">自我檢查</a></h2>
+<p><code>scause=0x8000000000000009</code> 時，應先研究 S-mode ECALL 還是外部設備？</p>
+<details><summary>展開解答</summary><p>最高位是 1，所以是 supervisor external interrupt。沿著 PLIC 的 claim、裝置狀態、ACK 與 complete 檢查，不能只看編號 9。</p>
+</details>
+<h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/trap.cpp">src/cpu/trap.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/exception.hpp">include/wuwacp/cpu/exception.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/hart.cpp">src/cpu/hart.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/machine.cpp">src/machine.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/privilege.cpp">tests/privilege.cpp</a></div>
+<nav class="pager"><a href="05-csr.html">← 特權模式與 CSR</a><a href="07-bus.html">→ 實體匯流排、RAM 與 ROM</a></nav></article></main>
+<nav class="toc"><b>本章內容</b><a href="#s1">兩條路匯入相同入口</a><a href="#s2">選擇目標與入口</a><a href="#s3">手算 U → S → U</a><a href="#s4">原因碼速查</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
+</body></html>

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WUWACP 架構與實作</title>
+<link rel="icon" href="assets/wuwacp-logo.svg">
+<link rel="stylesheet" href="assets/book.css">
+<script defer src="assets/search.js"></script><script defer src="assets/book.js"></script>
+</head><body data-base="">
+<header><nav><a class="brand" href="index.html"><img width="36" height="36" alt="" src="assets/wuwacp-logo.svg">WUWACP</a>
+<a class="chapters" href="index.html#contents">全書目錄</a>
+<button id="find">搜尋全書 <kbd>/</kbd></button><a href="https://github.com/johnson931128/WUWACP">GitHub ↗</a></nav></header>
+<dialog><form method="dialog"><input type="search" aria-label="搜尋" placeholder="輸入關鍵字，例如 UART 或頁表" autofocus><button>關閉</button></form><div id="results"></div></dialog>
+<main class="home">
+<div class="hero"><section><div class="label">WUWACP　 /　 RV64 SYSTEM EMULATOR</div>
+<h1>RISC-V 全系統模擬器<br><em>架構與實作</em></h1>
+<p class="lead">從一條指令走到作業系統。沿著 C++20 原始碼，拆解單一 Hart 如何透過記憶體、匯流排與虛擬裝置，從磁碟啟動 WUWAOS。</p>
+<a class="start" href="book/01-machine.html">開始閱讀　→</a><a href="book/19-lab.html">磁碟開機實驗 ↗</a>
+</section><figure><svg viewBox="0 0 550 462" aria-label="Firmware 模式硬體接線，點選方塊閱讀對應章節">
+<defs><pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#375062"/></pattern></defs>
+<rect width="550" height="462" fill="url(#grid)"/>
+<text x="22" y="28" class="sub" style="text-anchor:start">FIG. 01  /  FIRMWARE MODE</text>
+<path d="M164 83H202M275 118V166M459 118V166M91 208V240M275 208V240M459 208V240M368 208V342H323V366" stroke="#69dfbc"/>
+<a href="book/07-bus.html"><rect x="18" y="166" width="514" height="42" rx="6" style="fill:#8ce5c9"/><text x="275" y="194" style="fill:#102738">Physical Bus</text></a>
+<path d="M275 310V366M459 310V401H348M202 401H7V83H18M91 275H7" stroke="#ffc184" stroke-dasharray="6 4"/>
+<a href="book/02-hart.html" transform="translate(18 48)">
+<rect width="146" height="70" rx="7"/><text x="73" y="30">Hart</text>
+<text x="73" y="53" class="sub">RV64IMAC</text></a><a href="book/08-sv39.html" transform="translate(202 48)">
+<rect width="146" height="70" rx="7"/><text x="73" y="30">MMU</text>
+<text x="73" y="53" class="sub">Sv39 / PMP</text></a><a href="book/07-bus.html" transform="translate(386 48)">
+<rect width="146" height="70" rx="7"/><text x="73" y="30">RAM</text>
+<text x="73" y="53" class="sub">128 MiB</text></a><a href="book/11-clock.html" transform="translate(18 240)">
+<rect width="146" height="70" rx="7"/><text x="73" y="30">CLINT</text>
+<text x="73" y="53" class="sub">Timer / IPI</text></a><a href="book/10-uart.html" transform="translate(202 240)">
+<rect width="146" height="70" rx="7"/><text x="73" y="30">UART</text>
+<text x="73" y="53" class="sub">IRQ 10</text></a><a href="book/13-virtio.html" transform="translate(386 240)">
+<rect width="146" height="70" rx="7"/><text x="73" y="30">VirtIO</text>
+<text x="73" y="53" class="sub">IRQ 1</text></a><a href="book/12-plic.html" transform="translate(202 366)">
+<rect width="146" height="70" rx="7"/><text x="73" y="30">PLIC</text>
+<text x="73" y="53" class="sub">SEIP</text></a><text x="104" y="346" class="sub" style="fill:#ffc184">↑ IRQ</text></svg>
+<figcaption>實線為存取路徑，虛線為中斷。點選節點閱讀各章。圖中省略 ROM、Flash 與 DMA 回程。</figcaption></figure></div>
+<div id="contents"><h2>全書目錄</h2><span>05 篇　 /　 20 章　 ·　 版本 57f5cf6</span></div>
+<div class="directory"><section><h2>機器與指令</h2><a href="book/01-machine.html"><b>01</b><span>從一台電腦看懂 Machine<small>當你按下 Enter，哪段程式在等資料？從模擬器的邊界、物件生命週期與執行預算，建立全書共用的模型。</small></span></a>
+<a href="book/02-hart.html"><b>02</b><span>一條指令的一生<small>從 PC 指向的兩個位元組開始，逐步追蹤取指、解碼、執行與例外。用實際機器碼驗算暫存器變化。</small></span></a>
+<a href="book/03-isa.html"><b>03</b><span>整數、分支與壓縮編碼<small>把 RISC-V 指令依資料流分類，辨認容易出錯的立即數、符號擴展、返回位址與載入寬度。</small></span></a>
+<a href="book/04-atomic.html"><b>04</b><span>乘除、原子操作與保留狀態<small>看清超出 64 位的結果、除以零的規定，以及 Guest 如何在單 Hart 模型上實作同步原語。</small></span></a>
+</section><section><h2>特權與記憶體</h2><a href="book/05-csr.html"><b>05</b><span>特權模式與 CSR<small>用一次被拒絕的 CSR 存取，了解 M、S、U 的權限邊界，以及同一份硬體狀態為什麼有不同觀察視窗。</small></span></a>
+<a href="book/06-trap.html"><b>06</b><span>例外、中斷與返回<small>從一次 U-mode ECALL 走到 SRET，再比較計時器的向量入口。學會讀取原因碼，找出誰該調整返回 PC。</small></span></a>
+<a href="book/07-bus.html"><b>07</b><span>實體匯流排、RAM 與 ROM<small>同一條 load，如何決定讀的是 RAM、唯讀 Flash 或有副作用的裝置？用位址區間和存取寬度推導路由。</small></span></a>
+<a href="book/08-sv39.html"><b>08</b><span>Sv39 三層頁表與缺頁<small>從一個 64 位虛擬位址找出三個索引，算出每一次實體讀取的位置，再檢查權限與回寫副作用。</small></span></a>
+<a href="book/09-pmp.html"><b>09</b><span>PMP 與實體記憶體保護<small>了解韌體怎麼保護自身、哪些 CSR 決定地址範圍，以及跨越保護邊界時由哪一條規則作主。</small></span></a>
+</section><section><h2>裝置與資料傳輸</h2><a href="book/10-uart.html"><b>10</b><span>UART 與終端機<small>從字元 A 的完整來回路徑，理解輪詢、接收佇列、中斷與具有副作用的讀取。</small></span></a>
+<a href="book/11-clock.html"><b>11</b><span>虛擬時間、CLINT 與 WFI<small>從 10 MHz 的時間基準算出下一個期限，對照 Direct 與 Firmware 兩條中斷路徑，理解等待與搶占的差別。</small></span></a>
+<a href="book/12-plic.html"><b>12</b><span>PLIC 外部中斷仲裁<small>UART 與磁碟共用一條監督者外部中斷通知。用兩個競爭來源說明優先序、門檻、領取與完成。</small></span></a>
+<a href="book/13-virtio.html"><b>13</b><span>VirtIO MMIO 與裝置協商<small>先從軟體如何找到磁碟開始，逐一設定功能位元、佇列大小和三塊共享記憶體，直到驅動能送出第一筆要求。</small></span></a>
+<a href="book/14-dma.html"><b>14</b><span>Virtqueue、DMA 與磁碟完成<small>在紙上組出一筆讀取第 7 號磁區的請求，算出描述符、檔案偏移與完成長度，再追蹤錯誤回報。</small></span></a>
+</section><section><h2>載入與開機</h2><a href="book/15-elf.html"><b>15</b><span>從 ELF 到第一個字元<small>跟著 hello.elf 的兩段資料進入 RAM。從入口地址、零初始化和第一筆 UART 寫入，觀察載入器與 CPU 的分工。</small></span></a>
+<a href="book/16-direct.html"><b>16</b><span>裝置樹與 Direct Boot<small>核心如何得知可用記憶體、計時頻率與中斷接線？拆開 a1 指向的二進位資料，再跟一次設定期限的 SBI 呼叫。</small></span></a>
+<a href="book/17-firmware.html"><b>17</b><span>從 Reset ROM 到 WUWAOS<small>沿著 PC 的四次交接，追蹤 OpenSBI、唯讀 Flash 和磁碟之間的關係，找出誰真正讀取了核心。</small></span></a>
+</section><section><h2>操作與查考</h2><a href="book/18-tools.html"><b>18</b><span>命令列與組語工作臺<small>從一行組語到可觀察的機器快照。選擇合適的前端，理解輸入時機、執行上限與停止原因。</small></span></a>
+<a href="book/19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機<small>建立可丟棄的測試磁碟，設計正反兩組實驗。用最後一個可觀察的事件，縮小下一步要檢查的範圍。</small></span></a>
+<a href="book/20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外<small>從組語助記符、CSR 編號或 Trap 原因反查原始碼。所有表格以本書固定的原始碼版本產生。</small></span></a>
+</section></div></main>
+<footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
+</body></html>

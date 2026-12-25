@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sv39 三層頁表與缺頁 · WUWACP 架構與實作</title>
+<link rel="icon" href="../assets/wuwacp-logo.svg">
+<link rel="stylesheet" href="../assets/book.css">
+<script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
+</head><body data-base="../">
+<header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
+<a class="chapters" href="../index.html#contents">全書目錄</a>
+<button id="find">搜尋全書 <kbd>/</kbd></button><a href="https://github.com/johnson931128/WUWACP">GitHub ↗</a></nav></header>
+<dialog><form method="dialog"><input type="search" aria-label="搜尋" placeholder="輸入關鍵字，例如 UART 或頁表" autofocus><button>關閉</button></form><div id="results"></div></dialog>
+<div class="reader">
+<aside><section><h2>機器與指令</h2><a href="01-machine.html"><b>01</b><span>從一台電腦看懂 Machine</span></a>
+<a href="02-hart.html"><b>02</b><span>一條指令的一生</span></a>
+<a href="03-isa.html"><b>03</b><span>整數、分支與壓縮編碼</span></a>
+<a href="04-atomic.html"><b>04</b><span>乘除、原子操作與保留狀態</span></a>
+</section><section><h2>特權與記憶體</h2><a href="05-csr.html"><b>05</b><span>特權模式與 CSR</span></a>
+<a href="06-trap.html"><b>06</b><span>例外、中斷與返回</span></a>
+<a href="07-bus.html"><b>07</b><span>實體匯流排、RAM 與 ROM</span></a>
+<a aria-current="page" href="08-sv39.html"><b>08</b><span>Sv39 三層頁表與缺頁</span></a>
+<a href="09-pmp.html"><b>09</b><span>PMP 與實體記憶體保護</span></a>
+</section><section><h2>裝置與資料傳輸</h2><a href="10-uart.html"><b>10</b><span>UART 與終端機</span></a>
+<a href="11-clock.html"><b>11</b><span>虛擬時間、CLINT 與 WFI</span></a>
+<a href="12-plic.html"><b>12</b><span>PLIC 外部中斷仲裁</span></a>
+<a href="13-virtio.html"><b>13</b><span>VirtIO MMIO 與裝置協商</span></a>
+<a href="14-dma.html"><b>14</b><span>Virtqueue、DMA 與磁碟完成</span></a>
+</section><section><h2>載入與開機</h2><a href="15-elf.html"><b>15</b><span>從 ELF 到第一個字元</span></a>
+<a href="16-direct.html"><b>16</b><span>裝置樹與 Direct Boot</span></a>
+<a href="17-firmware.html"><b>17</b><span>從 Reset ROM 到 WUWAOS</span></a>
+</section><section><h2>操作與查考</h2><a href="18-tools.html"><b>18</b><span>命令列與組語工作臺</span></a>
+<a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
+<a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
+</section></aside><main><article>
+<div class="label">CHAPTER 08　 /　 特權與記憶體</div><h1>Sv39 三層頁表與缺頁</h1><p class="lead">從一個 64 位虛擬位址找出三個索引，算出每一次實體讀取的位置，再檢查權限與回寫副作用。</p>
+<h2 id="s1"><a href="#s1">兩種地址，兩層權限</a></h2>
+<p>VA 是程式使用的虛擬地址，PA 是匯流排上的實體地址。兩個行程都可能使用 <code>0x400000</code>，卻因 satp 指向不同的根頁表而取得不同實體頁。MMU 回答如何翻譯和允許何種操作。下一章的 PMP 再檢查實體存取權限。</p>
+<p>satp 的 bit 63:60 是 MODE。0 為 Bare，8 為 Sv39。59:44 是 ASID，43:0 是根頁表實體頁號 PPN。本版沒有 TLB，ASID 不參與快取選擇。有效身分為 M 時不做 Sv39 翻譯；若 MPRV=1，M 的資料存取改用 MPP，取指仍用 M。</p>
+
+<h2 id="s2"><a href="#s2">拆解虛擬地址</a></h2>
+<p>一張頁表大小為 4096 bytes，每項 8 bytes，所以可容納 512 項，剛好需要 9 位索引。三層共 27 位，加上頁內 12 位得到 39 位。bit 63:39 必須全部等於 bit 38，否則是非正規地址。</p>
+<div class="widget" data-kind="sv39" hidden></div>
+<h2 id="s3"><a href="#s3">完整算例</a></h2>
+<p>假設 <code>satp=0x8000000000081000</code>，根表位於 <code>0x81000000</code>。VA 選 <code>0x0000000040203120</code>，三個索引依序為 1、1、3，頁內位移 0x120。假設頁表內容如下。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>層</th>
+<th>PTE 的實體地址</th>
+<th>條目解讀</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L2</td>
+<td>0x81000000 + 1 × 8 = 0x81000008</td>
+<td>V=1，下一張表在 0x81001000</td>
+</tr>
+<tr>
+<td>L1</td>
+<td>0x81001000 + 1 × 8 = 0x81001008</td>
+<td>V=1，下一張表在 0x81002000</td>
+</tr>
+<tr>
+<td>L0</td>
+<td>0x81002000 + 3 × 8 = 0x81002018</td>
+<td>PPN=0x82000，V/R/W/U=1</td>
+</tr>
+</tbody>
+</table></div>
+<p>L0 條目的初值為 <code>(0x82000 &lt;&lt; 10) | 0x17 = 0x20800017</code>。U 讀取會把 A 位置一，條目變成 <code>0x20800057</code>。之後 U 寫入設 D，變成 <code>0x208000d7</code>。最終資料地址為 <code>0x82000120</code>。一次資料讀取可能先需要三次頁表讀取與一次 A 位更新。</p>
+
+<h2 id="s4"><a href="#s4">如何判斷葉節點</a></h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>位元</th>
+<th>名稱</th>
+<th>本版檢查</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>V</td>
+<td>0 即缺頁。W=1 且 R=0 同樣無效</td>
+</tr>
+<tr>
+<td>1、2、3</td>
+<td>R、W、X</td>
+<td>R 或 X 代表葉。非葉不可帶 U、A、D</td>
+</tr>
+<tr>
+<td>4</td>
+<td>U</td>
+<td>U 模式必須為 1。S 讀寫 U 頁須 SUM，S 永遠不可從 U 頁取指</td>
+</tr>
+<tr>
+<td>5</td>
+<td>G</td>
+<td>全域標誌。無 TLB，不改變本次翻譯</td>
+</tr>
+<tr>
+<td>6、7</td>
+<td>A、D</td>
+<td>存取時設 A，寫入時再設 D</td>
+</tr>
+<tr>
+<td>9:8</td>
+<td>RSW</td>
+<td>軟體保留</td>
+</tr>
+<tr>
+<td>53:10</td>
+<td>PPN</td>
+<td>下一張表或目標頁的實體頁號</td>
+</tr>
+<tr>
+<td>63:54</td>
+<td>高位</td>
+<td>本版不支援其他 PTE 擴充，非零則缺頁</td>
+</tr>
+</tbody>
+</table></div>
+<p>當 MXR=1，資料讀也接受 X-only 葉。L2、L1、L0 葉分別映射 1 GiB、2 MiB、4 KiB。實體基址必須對齊頁面大小。例如 L1 葉的 PPN 最低 9 位必須為零。缺少下一層而 L0 仍非葉時也要失敗。</p>
+<div class="source"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/mmu.cpp#L45-L56">src/memory/mmu.cpp  L45–56 ↗</a><pre><code>        const auto required = fetch ? X : store ? W : ((s &amp; status::mxr) ? R | X : R);
+        if (!(pte &amp; required))
+            return page;
+        // Single hart, synchronous bus: no interleaving during the PTE update.
+        const auto updated = pte | A | (store ? D : 0);
+        if (updated != pte &amp;&amp; (!c_.pmp.permits(slot, 8, AccessType::Store, false) ||
+                               bus_.write_u64(slot, updated) != MemoryError::None))
+            return access;
+        const auto pa = table | (va &amp; mask);
+        return c_.pmp.permits(pa, width, type, false) ? Result::success(pa) : access;
+    }
+    return page;</code></pre></div>
+<h2 id="s5"><a href="#s5">缺頁如何恢復</a></h2>
+<p>對應頁不存在，CPU 保存故障 PC、原因與地址。Guest 決定要配置、換入、修正權限或結束行程。若決定重試，核心更新 PTE 並執行必要的 <code>sfence.vma</code>，再用 SRET 回到原指令。本版每次重新走訪，沒有要清除的快取；仍檢查 U 權限和 S 模式 TVM。</p>
+
+<h2 id="s6"><a href="#s6">自我檢查</a></h2>
+<p>若頁表本身落在禁止讀取的實體範圍，應回報「PTE 無效」嗎？</p>
+<details><summary>展開解答</summary><p>不能。此時根本沒能讀到 PTE，會回報原操作對應的 Access Fault。若成功讀到條目但 V=0，才是 Page Fault。</p>
+</details>
+<h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/mmu.cpp">src/memory/mmu.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/memory/mmu.hpp">include/wuwacp/memory/mmu.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/csr.cpp">src/cpu/csr.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/mmu.cpp">tests/mmu.cpp</a></div>
+<nav class="pager"><a href="07-bus.html">← 實體匯流排、RAM 與 ROM</a><a href="09-pmp.html">→ PMP 與實體記憶體保護</a></nav></article></main>
+<nav class="toc"><b>本章內容</b><a href="#s1">兩種地址，兩層權限</a><a href="#s2">拆解虛擬地址</a><a href="#s3">完整算例</a><a href="#s4">如何判斷葉節點</a><a href="#s5">缺頁如何恢復</a><a href="#s6">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
+</body></html>
