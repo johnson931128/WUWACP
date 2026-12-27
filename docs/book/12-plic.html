@@ -4,6 +4,7 @@
 <title>PLIC 外部中斷仲裁 · WUWACP 架構與實作</title>
 <link rel="icon" href="../assets/wuwacp-logo.svg">
 <link rel="stylesheet" href="../assets/book.css">
+<link rel="stylesheet" href="../assets/trace.css"><script defer src="../assets/trace.js"></script>
 <script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
 </head><body data-base="../">
 <header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
@@ -32,7 +33,7 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 12　 /　 裝置與資料傳輸</div><h1>PLIC 外部中斷仲裁</h1><p class="lead">鍵盤有新字，磁碟也剛讀完。兩個裝置同時要求注意，CPU 怎麼知道先處理誰？</p>
+<div class="label">CHAPTER 12　 /　 裝置與資料傳輸</div><h1>PLIC 外部中斷仲裁</h1><p class="lead">鍵盤有新字，磁碟也剛讀完。兩個裝置同時要求注意，CPU 怎麼知道先處理誰？</p><a class="watch" href="#trace">▶ 逐步看圖解</a>
 <h2 id="intro1"><a href="#intro1">通知裡為什麼沒有那個字？</a></h2>
 <p>沿用前面的 A。收到字元後，65 還放在 UART 的接收區。UART 同時向外報告「我有資料」。這條請求叫 IRQ。<strong>通知傳遞的是有事要處理，真正的資料留在原裝置。</strong></p>
 <p>假設這時磁碟讀取也完成了。負責收集各裝置請求、選出下一個該服務誰的硬體叫 PLIC。選擇順序這件事叫「仲裁」。把下面的例子代入互動算例，就能看到結果。</p>
@@ -45,7 +46,25 @@
 </ol>
 <p>把門檻改成 3，最高優先序剛好等於門檻。這時控制器不會主動通知 CPU，核心如果自己去讀領取欄，仍然能得到 10。門檻和領取各自控制哪一步，是本章最值得試的地方。</p>
 
-<nav class="continue"><a href="13-virtio.html">接著讀第 13 章　VirtIO MMIO 與裝置協商 →</a><a href="#s1">深入本章規格 ↓</a></nav>
+<section class="trace" id="trace" data-trace="{&quot;title&quot;: &quot;中斷通知帶著字元嗎？&quot;, &quot;hint&quot;: &quot;UART 的接收中斷已開啟，優先序高於門檻。實線表示讀寫，虛線表示通知。先猜猜，哪一步 CPU 才會拿到 A？&quot;, &quot;nodes&quot;: [[&quot;輸入&quot;, &quot;A&quot;], [&quot;序列埠&quot;, &quot;空&quot;], [&quot;中斷控制器&quot;, &quot;PLIC&quot;], null, [&quot;核心驅動&quot;, &quot;尚未取字&quot;], [&quot;處理器&quot;, &quot;執行中&quot;]], &quot;start&quot;: [[0, 1, &quot;收到 A&quot;, &quot;字元留在序列埠的接收區，等核心來取。&quot;, {&quot;1&quot;: &quot;排隊 A&quot;}], [1, 2, &quot;來源 10 有事&quot;, &quot;UART 拉起第 10 號通知線。控制器記下 10，沒有把 65 搬過來。&quot;, {&quot;2&quot;: &quot;10 待處理&quot;}, &quot;irq&quot;], [2, 5, &quot;外部中斷 9&quot;, &quot;處理器只知道是外部裝置需要處理。原因 9 代表事件種類，沒說是哪個裝置。&quot;, {&quot;5&quot;: &quot;原因 9&quot;}, &quot;irq&quot;], [5, 4, &quot;交給核心處理&quot;, &quot;CPU 改執行核心的處理程式。它和一般程式共用這顆 CPU。&quot;, {&quot;4&quot;: &quot;查詢來源&quot;}, &quot;control&quot;], [4, 2, &quot;讀取領取欄&quot;, &quot;核心透過匯流排讀取 PLIC 的 claim 欄位，要求領走一個待辦事件。&quot;, {}, &quot;request&quot;], [2, 4, &quot;領到來源 10&quot;, &quot;現在才知道是 UART。控制器暫時把 10 標成有人在處理。&quot;, {&quot;2&quot;: &quot;10 已領取&quot;, &quot;4&quot;: &quot;找到 UART&quot;}]], &quot;paths&quot;: {&quot;先讀字再完成&quot;: [[1, 4, &quot;讀取字元 65&quot;, &quot;核心讀序列埠的資料欄，A 才從接收區到達核心。佇列變空，UART 撤下通知。&quot;, {&quot;1&quot;: &quot;空&quot;, &quot;4&quot;: &quot;拿到 A&quot;}], [4, 2, &quot;交回來源 10&quot;, &quot;核心把 10 寫回完成欄。來源已不再要求服務，所以這筆工作結束。&quot;, {&quot;2&quot;: &quot;沒有待辦&quot;}]], &quot;忘了讀字&quot;: [[4, 2, &quot;直接交回 10&quot;, &quot;核心跳過讀字就寫入完成欄。A 依然在接收區，UART 的請求仍在，控制器又記下一次待辦。&quot;, {&quot;2&quot;: &quot;10 待處理&quot;, &quot;4&quot;: &quot;未讀取 A&quot;}], [2, 5, &quot;仍有外部中斷&quot;, &quot;等 CPU 再次允許中斷時，可能又進入同一段處理程式。反覆收到通知不代表按了很多次 A。&quot;, {&quot;5&quot;: &quot;仍有請求&quot;}, &quot;irq&quot;]]}}">
+<h3>中斷通知帶著字元嗎？</h3><p>UART 的接收中斷已開啟，優先序高於門檻。實線表示讀寫，虛線表示通知。先猜猜，哪一步 CPU 才會拿到 A？</p>
+<details><summary>閱讀完整步驟</summary><b>先讀字再完成</b><ol><li><strong>收到 A</strong>　字元留在序列埠的接收區，等核心來取。</li>
+<li><strong>來源 10 有事</strong>　UART 拉起第 10 號通知線。控制器記下 10，沒有把 65 搬過來。</li>
+<li><strong>外部中斷 9</strong>　處理器只知道是外部裝置需要處理。原因 9 代表事件種類，沒說是哪個裝置。</li>
+<li><strong>交給核心處理</strong>　CPU 改執行核心的處理程式。它和一般程式共用這顆 CPU。</li>
+<li><strong>讀取領取欄</strong>　核心透過匯流排讀取 PLIC 的 claim 欄位，要求領走一個待辦事件。</li>
+<li><strong>領到來源 10</strong>　現在才知道是 UART。控制器暫時把 10 標成有人在處理。</li>
+<li><strong>讀取字元 65</strong>　核心讀序列埠的資料欄，A 才從接收區到達核心。佇列變空，UART 撤下通知。</li>
+<li><strong>交回來源 10</strong>　核心把 10 寫回完成欄。來源已不再要求服務，所以這筆工作結束。</li>
+</ol><b>忘了讀字</b><ol><li><strong>收到 A</strong>　字元留在序列埠的接收區，等核心來取。</li>
+<li><strong>來源 10 有事</strong>　UART 拉起第 10 號通知線。控制器記下 10，沒有把 65 搬過來。</li>
+<li><strong>外部中斷 9</strong>　處理器只知道是外部裝置需要處理。原因 9 代表事件種類，沒說是哪個裝置。</li>
+<li><strong>交給核心處理</strong>　CPU 改執行核心的處理程式。它和一般程式共用這顆 CPU。</li>
+<li><strong>讀取領取欄</strong>　核心透過匯流排讀取 PLIC 的 claim 欄位，要求領走一個待辦事件。</li>
+<li><strong>領到來源 10</strong>　現在才知道是 UART。控制器暫時把 10 標成有人在處理。</li>
+<li><strong>直接交回 10</strong>　核心跳過讀字就寫入完成欄。A 依然在接收區，UART 的請求仍在，控制器又記下一次待辦。</li>
+<li><strong>仍有外部中斷</strong>　等 CPU 再次允許中斷時，可能又進入同一段處理程式。反覆收到通知不代表按了很多次 A。</li>
+</ol></details></section><nav class="continue"><a href="13-virtio.html">接著讀第 13 章　VirtIO MMIO 與裝置協商 →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">中斷號有兩個層次</a></h2>
 <p>磁碟是來源 1，UART 是來源 10。兩者都進入 PLIC（平台層級中斷控制器）。PLIC 向 Hart 送出的是 SEIP，CPU 進入 S 外部中斷時 scause 低位是 9。核心需再讀 claim 才知道來源編號。看到 9 不代表裝置 9 發出了中斷。</p>
 <p>本版只有一個 supervisor context。context 是一組獨立的使能和門檻設定。裝置樹用 <code>interrupts-extended = &lt;1 9&gt;</code> 表示 phandle 1 的 CPU 中斷控制器接受第 9 類通知。</p>
@@ -119,6 +138,6 @@ std::uint32_t Plic::read(std::uint32_t a) {
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/plic.cpp">src/devices/plic.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/devices/plic.hpp">include/wuwacp/devices/plic.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/devices/mmio.hpp">include/wuwacp/devices/mmio.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/trap.cpp">src/cpu/trap.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/plic.cpp">tests/plic.cpp</a></div>
 <nav class="pager"><a href="11-clock.html">← 虛擬時間、CLINT 與 WFI</a><a href="13-virtio.html">→ VirtIO MMIO 與裝置協商</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#intro1">通知裡為什麼沒有那個字？</a><b>深入閱讀</b><a href="#s1">中斷號有兩個層次</a><a href="#s2">依位址操作仲裁器</a><a href="#s3">同時有兩台裝置要求服務</a><a href="#s4">一次完整中斷的時序</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">通知裡為什麼沒有那個字？</a><a href="#trace">▶ 互動圖解</a><b>深入閱讀</b><a href="#s1">中斷號有兩個層次</a><a href="#s2">依位址操作仲裁器</a><a href="#s3">同時有兩台裝置要求服務</a><a href="#s4">一次完整中斷的時序</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

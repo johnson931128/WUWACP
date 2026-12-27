@@ -4,6 +4,7 @@
 <title>WUWACP 架構與實作</title>
 <link rel="icon" href="assets/wuwacp-logo.svg">
 <link rel="stylesheet" href="assets/book.css">
+<link rel="stylesheet" href="assets/trace.css">
 <script defer src="assets/search.js"></script><script defer src="assets/book.js"></script>
 </head><body data-base="">
 <header><nav><a class="brand" href="index.html"><img width="36" height="36" alt="" src="assets/wuwacp-logo.svg">WUWACP</a>
@@ -14,7 +15,7 @@
 <div class="hero"><section><div class="label">WUWACP　 /　 RV64 SYSTEM EMULATOR</div>
 <h1>RISC-V 全系統模擬器<br><em>架構與實作</em></h1>
 <p class="lead">一個程式怎麼變成一台電腦？從螢幕上的第一個 A 開始，跟著資料走過處理器、記憶體和磁碟，直到 WUWAOS 開機。</p>
-<a class="start" href="book/01-machine.html">從零開始讀　→</a><a href="book/17-firmware.html">先看怎麼開機 →</a>
+<a class="start" href="book/01-machine.html">從零開始讀　→</a><a href="#animations">▶ 看互動圖解</a>
 </section><figure><svg viewBox="0 0 550 462" aria-label="Firmware 模式硬體接線，點選方塊閱讀對應章節">
 <defs><pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#375062"/></pattern></defs>
 <rect width="550" height="462" fill="url(#grid)"/>
@@ -41,8 +42,11 @@
 <section class="guide"><h2>第一次讀電腦架構？</h2>
 <p>不用先學程式設計。每章前半用例子說明，讀到「接著讀」就能前往下一章。想知道每個數字怎麼來，再往下讀規格和程式碼。</p>
 <a href="book/02-hart.html">CPU 怎麼算出 42？</a>
+<a href="book/07-bus.html#trace">跟著 A 看整機接線 →</a>
 <a href="book/10-uart.html">按鍵後，字跑去哪裡？</a>
 <a href="book/19-lab.html">怎麼自己開機試一次？</a></section>
+<section id="animations"><h2>互動圖解</h2><p>按「下一步」跟著箭頭走，也可以自動播放。部分圖解能切換條件，看看哪一步會改變。</p>
+<div class="gallery"><a href="book/01-machine.html#trace"><b>01</b> 把 65 送到哪裡？</a><a href="book/02-hart.html#trace"><b>02</b> 四個位元組怎麼變成 42？</a><a href="book/06-trap.html#trace"><b>06</b> 核心處理完，要回到哪裡？</a><a href="book/07-bus.html#trace"><b>07</b> 整機接線，從按下 A 到螢幕回送</a><a href="book/08-sv39.html#trace"><b>08</b> 跟著位址走過三層頁表</a><a href="book/10-uart.html#trace"><b>10</b> 按下 AB，字元在哪裡排隊？</a><a href="book/11-clock.html#trace"><b>11</b> CPU 睡著，誰來叫醒它？</a><a href="book/12-plic.html#trace"><b>12</b> 中斷通知帶著字元嗎？</a><a href="book/13-virtio.html#trace"><b>13</b> 驅動程式怎麼跟磁碟約定工作區？</a><a href="book/14-dma.html#trace"><b>14</b> 讀 512 格，為什麼寫回 513 格？</a><a href="book/17-firmware.html#trace"><b>17</b> 從按下 Enter 到 WUWAOS 開機</a></div></section>
 <div id="contents"><h2>全書目錄</h2><span>05 篇　 /　 20 章　 ·　 版本 57f5cf6</span></div>
 <div class="directory"><section><h2>機器與指令</h2><a href="book/01-machine.html"><b>01</b><span>從一台電腦看懂 Machine<small>在 Windows 裡開一個程式，為什麼裡面又能跑一個作業系統？從印出一個 A 開始，看看這台電腦到底藏在哪裡。</small></span></a>
 <a href="book/02-hart.html"><b>02</b><span>一條指令的一生<small>假設你想把 42 記下來。處理器從哪裡讀到這個要求？做完後，哪兩個地方會改變？</small></span></a>

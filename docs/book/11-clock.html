@@ -4,6 +4,7 @@
 <title>虛擬時間、CLINT 與 WFI · WUWACP 架構與實作</title>
 <link rel="icon" href="../assets/wuwacp-logo.svg">
 <link rel="stylesheet" href="../assets/book.css">
+<link rel="stylesheet" href="../assets/trace.css"><script defer src="../assets/trace.js"></script>
 <script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
 </head><body data-base="../">
 <header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
@@ -32,7 +33,7 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 11　 /　 裝置與資料傳輸</div><h1>虛擬時間、CLINT 與 WFI</h1><p class="lead">程式明明停下來等輸入，為什麼鬧鐘還叫得醒它？跟著倒數三格的小實驗，看時鐘和 CPU 怎麼分工。</p>
+<div class="label">CHAPTER 11　 /　 裝置與資料傳輸</div><h1>虛擬時間、CLINT 與 WFI</h1><p class="lead">程式明明停下來等輸入，為什麼鬧鐘還叫得醒它？跟著倒數三格的小實驗，看時鐘和 CPU 怎麼分工。</p><a class="watch" href="#trace">▶ 逐步看圖解</a>
 <h2 id="intro1"><a href="#intro1">暫停執行，誰繼續看時間？</a></h2>
 <p>假設你寫了一個小程式，每隔一段時間就要檢查一次工作。一直重複讀時鐘很浪費。處理器有一條叫 WFI 的指令，全名是 Wait For Interrupt，意思是「等中斷來再繼續」。它讓這台虛擬 CPU 暫時不取下一條指令。負責推進時間的 <code>Machine</code> 還在運作。</p>
 <p>先用最小的例子。<code>mtime</code> 是不斷增加的時鐘讀數。<code>mtimecmp</code> 是預先寫好的響鈴時間。假設讀數已經是 100，響鈴時間設成 103，CPU 正在等待，而且只開了這一種通知。</p>
@@ -75,7 +76,16 @@
 <p>比較條件是「大於或等於」。如果要在 110 再響一次，就要把期限改成 110。這也解釋了為何不能只把請求當成稍縱即逝的脈衝。</p>
 <p>在完整開機模式，負責這個時鐘的裝置叫 CLINT，管理靠近 CPU 的計時器與軟體中斷。它先通知韌體。韌體再讓核心看見自己的計時器通知，核心才決定要不要換工作。下文的 MTIP 是韌體這一層的「時間到了」，STIP 是核心這一層的「時間到了」。<strong>能醒來、能進入處理程式、真的換了工作</strong>，是三個不同的判斷。</p>
 
-<nav class="continue"><a href="12-plic.html">接著讀第 12 章　PLIC 外部中斷仲裁 →</a><a href="#s1">深入本章規格 ↓</a></nav>
+<section class="trace" id="trace" data-trace="{&quot;title&quot;: &quot;CPU 睡著，誰來叫醒它？&quot;, &quot;hint&quot;: &quot;完整開機模式。假設計時器中斷已開啟，從時間 100 開始，期限設為 103。後半段省略韌體執行所花的時間。&quot;, &quot;nodes&quot;: [[&quot;虛擬時鐘&quot;, &quot;100&quot;], [&quot;比較器&quot;, &quot;期限 103&quot;], [&quot;處理器&quot;, &quot;等待中斷&quot;], [&quot;排程器&quot;, &quot;尚未執行&quot;], [&quot;核心&quot;, &quot;等通知&quot;], [&quot;韌體&quot;, &quot;OpenSBI&quot;]], &quot;start&quot;: [[0, 1, &quot;時間來到 101&quot;, &quot;模擬器仍在推進時間。讀數小於 103，CPU 暫時不取下一條指令。&quot;, {&quot;0&quot;: &quot;101&quot;, &quot;1&quot;: &quot;還沒到&quot;}], [0, 1, &quot;時間來到 102&quot;, &quot;模擬器仍在推進時間。讀數小於 103，CPU 暫時不取下一條指令。&quot;, {&quot;0&quot;: &quot;102&quot;, &quot;1&quot;: &quot;還沒到&quot;}], [0, 1, &quot;時間來到 103&quot;, &quot;已經等於期限。CLINT 把機器計時器的待處理標記設起來。&quot;, {&quot;0&quot;: &quot;103&quot;, &quot;1&quot;: &quot;已到期&quot;}], [1, 2, &quot;機器計時器中斷&quot;, &quot;CPU 看見已開啟的中斷請求，離開等待。這是送往最高權限的通知。&quot;, {&quot;2&quot;: &quot;醒來&quot;}, &quot;irq&quot;], [2, 5, &quot;進入韌體&quot;, &quot;CPU 在兩條指令之間切換執行位置。OpenSBI 開始處理這次到期事件。&quot;, {&quot;5&quot;: &quot;處理到期&quot;}, &quot;control&quot;], [5, 4, &quot;通知核心&quot;, &quot;韌體讓核心這一層看見計時器中斷。處理器通過中斷檢查後，才會執行核心的處理程式。&quot;, {&quot;4&quot;: &quot;收到通知&quot;}, &quot;irq&quot;], [4, 3, &quot;輪到排程器判斷&quot;, &quot;核心可以檢查是否有人該醒來、是否要切換工作。鬧鐘響一次，不代表一定要換工作。&quot;, {&quot;3&quot;: &quot;檢查工作&quot;}, &quot;control&quot;]]}">
+<h3>CPU 睡著，誰來叫醒它？</h3><p>完整開機模式。假設計時器中斷已開啟，從時間 100 開始，期限設為 103。後半段省略韌體執行所花的時間。</p>
+<details><summary>閱讀完整步驟</summary><b></b><ol><li><strong>時間來到 101</strong>　模擬器仍在推進時間。讀數小於 103，CPU 暫時不取下一條指令。</li>
+<li><strong>時間來到 102</strong>　模擬器仍在推進時間。讀數小於 103，CPU 暫時不取下一條指令。</li>
+<li><strong>時間來到 103</strong>　已經等於期限。CLINT 把機器計時器的待處理標記設起來。</li>
+<li><strong>機器計時器中斷</strong>　CPU 看見已開啟的中斷請求，離開等待。這是送往最高權限的通知。</li>
+<li><strong>進入韌體</strong>　CPU 在兩條指令之間切換執行位置。OpenSBI 開始處理這次到期事件。</li>
+<li><strong>通知核心</strong>　韌體讓核心這一層看見計時器中斷。處理器通過中斷檢查後，才會執行核心的處理程式。</li>
+<li><strong>輪到排程器判斷</strong>　核心可以檢查是否有人該醒來、是否要切換工作。鬧鐘響一次，不代表一定要換工作。</li>
+</ol></details></section><nav class="continue"><a href="12-plic.html">接著讀第 12 章　PLIC 外部中斷仲裁 →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">三個不同的時鐘問題</a></h2>
 <p>「電腦過了多久」、「CPU 做完多少指令」和「模擬器跑了幾秒」分別對應 Guest time、retired 和 Host 單調時鐘。本平台約定每個執行槽位前進一個 tick。定義時間基準 10,000,000 Hz，所以每 tick 表示 100 ns 的 Guest 時間。這是功能模型的計時規則，沒有模擬管線停頓或真的每 100 ns 喚醒 Host。</p>
 <p>假設讀到 <code>time=1,200,000</code>，想在 50 ms 後收到事件。需要 500,000 ticks，所以傳給 SBI TIME 的絕對期限是 1,700,000。若錯把 500,000 直接寫入比較值，期限早已過去。</p>
@@ -159,6 +169,6 @@ std::uint32_t Clint::read(std::uint32_t a) {
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/timer.cpp">src/devices/timer.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/clint.cpp">src/devices/clint.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/machine.cpp">src/machine.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/clint.cpp">tests/clint.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/timer.cpp">tests/timer.cpp</a></div>
 <nav class="pager"><a href="10-uart.html">← UART 與終端機</a><a href="12-plic.html">→ PLIC 外部中斷仲裁</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#intro1">暫停執行，誰繼續看時間？</a><b>深入閱讀</b><a href="#s1">三個不同的時鐘問題</a><a href="#s2">相同服務，兩種實作</a><a href="#s3">CLINT 的三個暫存器</a><a href="#s4">WFI 何時繼續</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">暫停執行，誰繼續看時間？</a><a href="#trace">▶ 互動圖解</a><b>深入閱讀</b><a href="#s1">三個不同的時鐘問題</a><a href="#s2">相同服務，兩種實作</a><a href="#s3">CLINT 的三個暫存器</a><a href="#s4">WFI 何時繼續</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

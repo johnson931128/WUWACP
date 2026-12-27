@@ -4,6 +4,7 @@
 <title>VirtIO MMIO 與裝置協商 · WUWACP 架構與實作</title>
 <link rel="icon" href="../assets/wuwacp-logo.svg">
 <link rel="stylesheet" href="../assets/book.css">
+<link rel="stylesheet" href="../assets/trace.css"><script defer src="../assets/trace.js"></script>
 <script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
 </head><body data-base="../">
 <header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
@@ -32,7 +33,7 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 13　 /　 裝置與資料傳輸</div><h1>VirtIO MMIO 與裝置協商</h1><p class="lead">虛擬硬碟在主機上只是一份檔案。開機程式不知道檔案放在哪個資料夾，它怎麼跟這顆硬碟說話？</p>
+<div class="label">CHAPTER 13　 /　 裝置與資料傳輸</div><h1>VirtIO MMIO 與裝置協商</h1><p class="lead">虛擬硬碟在主機上只是一份檔案。開機程式不知道檔案放在哪個資料夾，它怎麼跟這顆硬碟說話？</p><a class="watch" href="#trace">▶ 逐步看圖解</a>
 <h2 id="intro1"><a href="#intro1">開機程式第一次遇到硬碟</a></h2>
 <p>在 Windows 上，你可能看到 <code>boot.img</code>。在虛擬電腦裡，開機程式看到的卻是一個可以讀寫許多小區塊的裝置。這些區塊叫磁區，編號從 0 開始，每區 512 個位元組。主機上的檔案路徑只有模擬器需要知道。</p>
 <p>雙方必須對「你是哪一種裝置」「資料要放在哪裡」「什麼時候算完成」有共同約定。這套給虛擬裝置用的約定叫 <strong>VirtIO</strong>。本機透過特定位址讀寫裝置設定，跟第 7 章寫 UART 的方法相同。兩邊能共用同一塊 RAM，所以大批資料可以放在 RAM 裡，只用少量裝置讀寫來傳達位置和進度。</p>
@@ -45,7 +46,16 @@
 </ol>
 <p>下一章會把第一筆工作填進這三塊空間。現在讀表格時，可以先找 <code>DeviceID</code>、<code>QueueReady</code>、<code>Status</code>，它們分別回答「你是誰」「放工作的地方準備好了嗎」「雙方談到哪一步了」。</p>
 
-<nav class="continue"><a href="14-dma.html">接著讀第 14 章　Virtqueue、DMA 與磁碟完成 →</a><a href="#s1">深入本章規格 ↓</a></nav>
+<section class="trace" id="trace" data-trace="{&quot;title&quot;: &quot;驅動程式怎麼跟磁碟約定工作區？&quot;, &quot;hint&quot;: &quot;以一個有八格的佇列為例。藍色虛線是設定要求，完成協商後還要另外送出讀取工作。&quot;, &quot;nodes&quot;: [[&quot;驅動程式&quot;, &quot;尋找裝置&quot;], [&quot;裝置設定&quot;, &quot;狀態 0&quot;], [&quot;功能欄&quot;, &quot;版本 1&quot;], [&quot;描述符表&quot;, &quot;資料放哪裡&quot;], [&quot;待辦環&quot;, &quot;交出工作&quot;], [&quot;完成環&quot;, &quot;收回結果&quot;]], &quot;start&quot;: [[0, 1, &quot;讀取裝置身分&quot;, &quot;驅動讀取傳輸介面的辨識碼、版本和裝置種類。確認種類是 2，才知道這個插槽接的是磁碟。&quot;, {&quot;0&quot;: &quot;找到磁碟&quot;}, &quot;request&quot;], [0, 1, &quot;寫入狀態 1，再寫 3&quot;, &quot;先重設，再表示「我看見你了」和「我有驅動可以接手」。狀態位元逐一累積。&quot;, {&quot;1&quot;: &quot;狀態 3&quot;}, &quot;request&quot;], [2, 1, &quot;確認雙方支援的功能&quot;, &quot;驅動透過功能欄選定版本等能力，設定 FEATURES_OK 後讀回確認。成功時狀態變成 11。&quot;, {&quot;1&quot;: &quot;狀態 11&quot;, &quot;2&quot;: &quot;已選定&quot;}, &quot;request&quot;], [3, 1, &quot;告知描述符表起點&quot;, &quot;驅動把 RAM 中描述符表的位址寫進設定欄，之後裝置可以在這裡查資料位置和長度。&quot;, {&quot;3&quot;: &quot;0x81000000&quot;}, &quot;request&quot;], [4, 1, &quot;告知待辦環起點&quot;, &quot;驅動寫入第二個位址。裝置之後會到這裡看哪一筆要求已經準備好。&quot;, {&quot;4&quot;: &quot;0x81000100&quot;}, &quot;request&quot;], [5, 1, &quot;告知完成環起點&quot;, &quot;第三個位址也由驅動指定。工作完成後，裝置會在這裡填入結果編號和長度。&quot;, {&quot;5&quot;: &quot;0x81000200&quot;}, &quot;request&quot;], [0, 1, &quot;佇列就緒，狀態 15&quot;, &quot;驅動設好八格佇列並宣告就緒。雙方已經知道去哪裡交換工作，真正的讀取要到下一章才開始。&quot;, {&quot;0&quot;: &quot;可送工作&quot;, &quot;1&quot;: &quot;狀態 15&quot;}, &quot;request&quot;]]}">
+<h3>驅動程式怎麼跟磁碟約定工作區？</h3><p>以一個有八格的佇列為例。藍色虛線是設定要求，完成協商後還要另外送出讀取工作。</p>
+<details><summary>閱讀完整步驟</summary><b></b><ol><li><strong>讀取裝置身分</strong>　驅動讀取傳輸介面的辨識碼、版本和裝置種類。確認種類是 2，才知道這個插槽接的是磁碟。</li>
+<li><strong>寫入狀態 1，再寫 3</strong>　先重設，再表示「我看見你了」和「我有驅動可以接手」。狀態位元逐一累積。</li>
+<li><strong>確認雙方支援的功能</strong>　驅動透過功能欄選定版本等能力，設定 FEATURES_OK 後讀回確認。成功時狀態變成 11。</li>
+<li><strong>告知描述符表起點</strong>　驅動把 RAM 中描述符表的位址寫進設定欄，之後裝置可以在這裡查資料位置和長度。</li>
+<li><strong>告知待辦環起點</strong>　驅動寫入第二個位址。裝置之後會到這裡看哪一筆要求已經準備好。</li>
+<li><strong>告知完成環起點</strong>　第三個位址也由驅動指定。工作完成後，裝置會在這裡填入結果編號和長度。</li>
+<li><strong>佇列就緒，狀態 15</strong>　驅動設好八格佇列並宣告就緒。雙方已經知道去哪裡交換工作，真正的讀取要到下一章才開始。</li>
+</ol></details></section><nav class="continue"><a href="14-dma.html">接著讀第 14 章　Virtqueue、DMA 與磁碟完成 →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">裝置與傳輸協定分工</a></h2>
 <p>VirtIO 定義驅動和虛擬裝置溝通的規則。這裡用 MMIO 暫存器做識別、配置與通知，用 Guest RAM 的 split virtqueue 傳送大量資料。Block 裝置解讀磁區。WUFS 的檔案名稱、目錄與日誌仍由 Guest 自己解讀。</p>
 <p>實機型態可不同。本平台使用現代 MMIO version 2、單一 split queue、最多 128 個直接描述符。第 0 槽基址 <code>0x10001000</code>，每槽間距 0x1000。Firmware 還映射七個空槽。它們回傳識別字和版本，但裝置 ID 是零。這讓 Flash Loader 能掃過所有槽位。</p>
@@ -137,6 +147,6 @@
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/virtio_block.cpp">src/devices/virtio_block.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/devices/virtio_block.hpp">include/wuwacp/devices/virtio_block.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/devices/mmio.hpp">include/wuwacp/devices/mmio.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/device_tree.cpp">src/device_tree.cpp</a></div>
 <nav class="pager"><a href="12-plic.html">← PLIC 外部中斷仲裁</a><a href="14-dma.html">→ Virtqueue、DMA 與磁碟完成</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#intro1">開機程式第一次遇到硬碟</a><b>深入閱讀</b><a href="#s1">裝置與傳輸協定分工</a><a href="#s2">暫存器契約</a><a href="#s3">逐步完成握手</a><a href="#s4">為何要重置兩次</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">開機程式第一次遇到硬碟</a><a href="#trace">▶ 互動圖解</a><b>深入閱讀</b><a href="#s1">裝置與傳輸協定分工</a><a href="#s2">暫存器契約</a><a href="#s3">逐步完成握手</a><a href="#s4">為何要重置兩次</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

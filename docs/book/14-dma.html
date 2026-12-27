@@ -4,6 +4,7 @@
 <title>Virtqueue、DMA 與磁碟完成 · WUWACP 架構與實作</title>
 <link rel="icon" href="../assets/wuwacp-logo.svg">
 <link rel="stylesheet" href="../assets/book.css">
+<link rel="stylesheet" href="../assets/trace.css"><script defer src="../assets/trace.js"></script>
 <script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
 </head><body data-base="../">
 <header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
@@ -32,7 +33,7 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 14　 /　 裝置與資料傳輸</div><h1>Virtqueue、DMA 與磁碟完成</h1><p class="lead">從磁碟讀 512 個位元組，為什麼裝置回報寫了 513 個？先找出多出來的那一格，再看完整的搬運過程。</p>
+<div class="label">CHAPTER 14　 /　 裝置與資料傳輸</div><h1>Virtqueue、DMA 與磁碟完成</h1><p class="lead">從磁碟讀 512 個位元組，為什麼裝置回報寫了 513 個？先找出多出來的那一格，再看完整的搬運過程。</p><a class="watch" href="#trace">▶ 逐步看圖解</a>
 <h2 id="intro1"><a href="#intro1">一筆讀取要準備哪三樣東西？</a></h2>
 <p>假設要把磁碟第 7 區的內容讀進記憶體。想像你就是驅動程式。你已經知道資料大小是 512 個位元組，先找一塊空的 RAM 準備接收，稱為<strong>緩衝區</strong>。現在還要告訴裝置讀哪裡，並留地方讓它回覆成功或失敗。</p>
 <div class="scroll"><table>
@@ -69,7 +70,17 @@
 <p>裝置做完就把這次的編號與長度放進「完成清單」，更新完成筆數。兩張清單都只有固定格數，走到最後一格後繞回第一格接著用，所以叫「環」。描述符表加上兩個環，合起來就是一組 <strong>virtqueue</strong>，也就是雙方共用的工作佇列。</p>
 <p>有兩種方式知道可以收結果。開機時 WUWAOS 的載入程式會自己反覆讀完成筆數，等它改變。若驅動採用中斷，也可以等<a href="12-plic.html">第 12 章的 PLIC</a> 通知後再來查。無論何種方式，最後都要核對回來的是哪一筆、寫了多少、結果那一格是否為 0。</p>
 
-<nav class="continue"><a href="15-elf.html">接著讀第 15 章　從 ELF 到第一個字元 →</a><a href="#s1">深入本章規格 ↓</a></nav>
+<section class="trace" id="trace" data-trace="{&quot;title&quot;: &quot;讀 512 格，為什麼寫回 513 格？&quot;, &quot;hint&quot;: &quot;同一塊 RAM 分成待辦、資料和結果三區。放慢觀看一次同步處理，箭頭表示資料方向，沒有模擬磁碟轉速。&quot;, &quot;nodes&quot;: [[&quot;驅動程式&quot;, &quot;讀第 7 區&quot;], [&quot;待辦與說明&quot;, &quot;尚未發布&quot;], [&quot;磁碟映像&quot;, &quot;每區 512 格&quot;], [&quot;結果區&quot;, &quot;等待完成&quot;], [&quot;磁碟裝置&quot;, &quot;VirtIO&quot;], [&quot;資料區&quot;, &quot;空白&quot;]], &quot;start&quot;: [[0, 1, &quot;準備三筆說明&quot;, &quot;驅動在 RAM 寫好要求、接收區和狀態欄的位置，把第一筆編號 0 發布到待辦環。&quot;, {&quot;1&quot;: &quot;第 0 筆待辦&quot;}], [0, 4, &quot;通知第 0 組佇列&quot;, &quot;驅動透過匯流排寫入 QueueNotify。這個 0 是佇列編號，磁區號碼要從要求裡讀。&quot;, {&quot;4&quot;: &quot;收到通知&quot;}, &quot;request&quot;], [1, 4, &quot;讀出要求&quot;, &quot;裝置沿著說明找出第 7 區、512 格接收空間及最後一格狀態的位置，並檢查能否安全讀寫。&quot;, {&quot;4&quot;: &quot;準備讀取&quot;}], [4, 2, &quot;找第 7 區&quot;, &quot;磁區從 0 開始編號，所以第 7 區的開頭距離檔案起點 7 × 512 = 3584 個位元組。&quot;, {&quot;2&quot;: &quot;偏移 3584&quot;}, &quot;request&quot;], [2, 5, &quot;資料直接進 RAM&quot;, &quot;裝置把 512 個位元組放進指定的資料區。這條路徑叫 DMA，虛擬 CPU 不用逐格搬運。&quot;, {&quot;5&quot;: &quot;512 格資料&quot;}], [4, 3, &quot;再寫 1 格狀態&quot;, &quot;裝置在另一個位置填入 0，表示這次讀取成功。它總共向要求指定的緩衝區寫了 512 + 1 格。&quot;, {&quot;3&quot;: &quot;狀態 0&quot;}], [4, 3, &quot;登記完成長度 513&quot;, &quot;裝置再把編號和長度填入完成環，更新進度。完成環本身的紀錄不算進 513。&quot;, {&quot;3&quot;: &quot;0 號完成&quot;, &quot;4&quot;: &quot;長度 513&quot;}], [3, 0, &quot;驅動核對結果&quot;, &quot;驅動查看完成環和狀態，確認 0 號工作成功。真正交給檔案系統的仍只有右下角那 512 格資料。&quot;, {&quot;0&quot;: &quot;取得 512 格&quot;}]]}">
+<h3>讀 512 格，為什麼寫回 513 格？</h3><p>同一塊 RAM 分成待辦、資料和結果三區。放慢觀看一次同步處理，箭頭表示資料方向，沒有模擬磁碟轉速。</p>
+<details><summary>閱讀完整步驟</summary><b></b><ol><li><strong>準備三筆說明</strong>　驅動在 RAM 寫好要求、接收區和狀態欄的位置，把第一筆編號 0 發布到待辦環。</li>
+<li><strong>通知第 0 組佇列</strong>　驅動透過匯流排寫入 QueueNotify。這個 0 是佇列編號，磁區號碼要從要求裡讀。</li>
+<li><strong>讀出要求</strong>　裝置沿著說明找出第 7 區、512 格接收空間及最後一格狀態的位置，並檢查能否安全讀寫。</li>
+<li><strong>找第 7 區</strong>　磁區從 0 開始編號，所以第 7 區的開頭距離檔案起點 7 × 512 = 3584 個位元組。</li>
+<li><strong>資料直接進 RAM</strong>　裝置把 512 個位元組放進指定的資料區。這條路徑叫 DMA，虛擬 CPU 不用逐格搬運。</li>
+<li><strong>再寫 1 格狀態</strong>　裝置在另一個位置填入 0，表示這次讀取成功。它總共向要求指定的緩衝區寫了 512 + 1 格。</li>
+<li><strong>登記完成長度 513</strong>　裝置再把編號和長度填入完成環，更新進度。完成環本身的紀錄不算進 513。</li>
+<li><strong>驅動核對結果</strong>　驅動查看完成環和狀態，確認 0 號工作成功。真正交給檔案系統的仍只有右下角那 512 格資料。</li>
+</ol></details></section><nav class="continue"><a href="15-elf.html">接著讀第 15 章　從 ELF 到第一個字元 →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">三塊共享記憶體</a></h2>
 <p>驅動和裝置交換的是 Guest 實體地址。裝置先確認地址不低於 RAM base，減去基址後再以剩餘空間驗證長度。整個區間通過檢查，才取得限長的 byte span。這是 Guest DMA 與 Host 檔案系統之間的邊界。</p>
 <div class="scroll"><table>
@@ -186,6 +197,6 @@
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/virtio_block.cpp">src/devices/virtio_block.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/ram.cpp">src/memory/ram.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/block.cpp">tests/block.cpp</a></div>
 <nav class="pager"><a href="13-virtio.html">← VirtIO MMIO 與裝置協商</a><a href="15-elf.html">→ 從 ELF 到第一個字元</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#intro1">一筆讀取要準備哪三樣東西？</a><a href="#intro2">CPU 怎麼知道工作已經做完？</a><b>深入閱讀</b><a href="#s1">三塊共享記憶體</a><a href="#s2">一次成功讀取</a><a href="#s3">環為什麼要有兩種索引</a><a href="#s4">寫入、同步與失敗語意</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">一筆讀取要準備哪三樣東西？</a><a href="#intro2">CPU 怎麼知道工作已經做完？</a><a href="#trace">▶ 互動圖解</a><b>深入閱讀</b><a href="#s1">三塊共享記憶體</a><a href="#s2">一次成功讀取</a><a href="#s3">環為什麼要有兩種索引</a><a href="#s4">寫入、同步與失敗語意</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

@@ -16,6 +16,8 @@ MD = MarkdownIt("commonmark").enable("table")
 PARTS = {1: "機器與指令", 5: "特權與記憶體", 10: "裝置與資料傳輸", 15: "載入與開機", 18: "操作與查考"}
 CH = {}
 INDEX = []
+TRACES = {int(n): item for n, item in json.loads(
+    (ROOT / "book/traces.json").read_text(encoding="utf8")).items()}
 for path in sorted((ROOT / "book").glob("[0-9][0-9]-*.md")):
     title, lead, files, body = path.read_text(encoding="utf8").split("\n", 3)
     CH[int(path.name[:2])] = (path.stem + ".html", title, lead, files.split(), body)
@@ -139,16 +141,35 @@ def directory(current):
     return out + "</section>"
 
 
+def walkthrough(n):
+    item = TRACES[n]
+    data = escape(json.dumps(item, ensure_ascii=False), quote=True)
+    summary = ""
+    for option, tail in item.get("paths", {"": []}).items():
+        rows = ""
+        for step in item["start"] + tail:
+            a, b, label, explanation, changes, *kind = step
+            assert a != b and item["nodes"][a] and item["nodes"][b]
+            assert all(item["nodes"][int(k)] for k in changes)
+            rows += f"<li><strong>{escape(label)}</strong>　{escape(explanation)}</li>\n"
+        summary += f"<b>{escape(option)}</b><ol>{rows}</ol>"
+    return f'''<section class="trace" id="trace" data-trace="{data}">
+<h3>{escape(item["title"])}</h3><p>{escape(item["hint"])}</p>
+<details><summary>閱讀完整步驟</summary>{summary}</details></section>'''
+
+
 def shell(n, content):
     base = "../" if n else ""
     title = (CH[n][1] + " · " if n else "") + "WUWACP 架構與實作"
     menu = '<button id="menu" aria-expanded="false">目錄</button>' if n else ""
+    player = '<script defer src="../assets/trace.js"></script>' if n in TRACES else ""
     return f'''<!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <link rel="icon" href="{base}assets/wuwacp-logo.svg">
 <link rel="stylesheet" href="{base}assets/book.css">
+<link rel="stylesheet" href="{base}assets/trace.css">{player}
 <script defer src="{base}assets/search.js"></script><script defer src="{base}assets/book.js"></script>
 </head><body data-base="{base}">
 <header><nav>{menu}<a class="brand" href="{base}index.html"><img width="36" height="36" alt="" src="{base}assets/wuwacp-logo.svg">WUWACP</a>
@@ -170,6 +191,11 @@ def chapter(n):
         heading, rest = section.split("\n", 1)
         anchor = f"intro{i}" if i <= len(sections) else f"s{i - len(sections)}"
         if anchor == "s1":
+            if n in TRACES:
+                html += walkthrough(n)
+                toc += '<a href="#trace">▶ 互動圖解</a>'
+                INDEX.append([url(n, True) + "#trace", f"{n:02}  {title}", "互動圖解",
+                              TRACES[n]["title"] + " " + TRACES[n]["hint"]])
             next_read = (f'<a href="{url(n+1)}">接著讀第 {n+1} 章　{CH[n+1][1]} →</a>'
                          if n+1 in CH else '<a href="../index.html#contents">回全書目錄 →</a>')
             html += f'<nav class="continue">{next_read}<a href="#s1">深入本章規格 ↓</a></nav>\n'
@@ -187,9 +213,10 @@ def chapter(n):
     pager = "".join(f'<a href="{url(m)}">{arrow} {CH[m][1]}</a>'
                     for m, arrow in [(n-1, "←"), (n+1, "→")] if m in CH)
     part = PARTS[max(k for k in PARTS if k <= n)]
+    jump = '<a class="watch" href="#trace">▶ 逐步看圖解</a>' if n in TRACES else ""
     write("book/" + file, shell(n, f'''<div class="reader">
 <aside>{directory(n)}</aside><main><article>
-<div class="label">CHAPTER {n:02}　 /　 {part}</div><h1>{title}</h1><p class="lead">{lead}</p>
+<div class="label">CHAPTER {n:02}　 /　 {part}</div><h1>{title}</h1><p class="lead">{lead}</p>{jump}
 {html}<h2 id="sources">延伸閱讀與原始碼</h2><div class="files">{refs}</div>
 <nav class="pager">{pager}</nav></article></main>
 <nav class="toc"><b>本章內容</b>{toc}<a href="#sources">原始碼</a></nav></div>'''))
@@ -200,17 +227,22 @@ if __name__ == "__main__":
         chapter(number)
     write("assets/search.js", "const handbook = " + json.dumps(INDEX, ensure_ascii=False, indent=1) + ";")
     write(".nojekyll", "")
+    gallery = "".join(f'<a href="{url(n, True)}#trace"><b>{n:02}</b> {escape(t["title"])}</a>'
+                      for n, t in TRACES.items())
     write("index.html", shell(0, f'''<main class="home">
 <div class="hero"><section><div class="label">WUWACP　 /　 RV64 SYSTEM EMULATOR</div>
 <h1>RISC-V 全系統模擬器<br><em>架構與實作</em></h1>
 <p class="lead">一個程式怎麼變成一台電腦？從螢幕上的第一個 A 開始，跟著資料走過處理器、記憶體和磁碟，直到 WUWAOS 開機。</p>
-<a class="start" href="{url(1, True)}">從零開始讀　→</a><a href="{url(17, True)}">先看怎麼開機 →</a>
+<a class="start" href="{url(1, True)}">從零開始讀　→</a><a href="#animations">▶ 看互動圖解</a>
 </section>{diagram(True)}</div>
 <section class="guide"><h2>第一次讀電腦架構？</h2>
 <p>不用先學程式設計。每章前半用例子說明，讀到「接著讀」就能前往下一章。想知道每個數字怎麼來，再往下讀規格和程式碼。</p>
 <a href="{url(2, True)}">CPU 怎麼算出 42？</a>
+<a href="{url(7, True)}#trace">跟著 A 看整機接線 →</a>
 <a href="{url(10, True)}">按鍵後，字跑去哪裡？</a>
 <a href="{url(19, True)}">怎麼自己開機試一次？</a></section>
+<section id="animations"><h2>互動圖解</h2><p>按「下一步」跟著箭頭走，也可以自動播放。部分圖解能切換條件，看看哪一步會改變。</p>
+<div class="gallery">{gallery}</div></section>
 <div id="contents"><h2>全書目錄</h2><span>05 篇　 /　 {len(CH)} 章　 ·　 版本 {REV[:7]}</span></div>
 <div class="directory">{directory(0)}</div></main>'''))
     print(f"Generated {len(CH)} chapters, {len(INDEX)} searchable sections.")

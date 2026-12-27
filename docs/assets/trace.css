@@ -1,0 +1,53 @@
+#animations {margin:40px 0 54px}
+#animations h2,.trace h3 {margin:0}
+.gallery {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:10px}
+.gallery a,.watch {display:flex;align-items:center;gap:14px;border:1px solid #c8dbd5;background:white;border-radius:9px;padding:12px 16px;color:var(--ink);font-weight:600}
+.gallery a:hover,.watch:hover {background:#e7f4ef;border-color:var(--teal);text-decoration:none}
+.gallery b {color:var(--teal);font:600 14px var(--mono)}
+.gallery a:after {content:"▶";color:var(--teal);margin-left:auto;font-size:13px}
+.watch {width:fit-content;color:var(--teal);padding:6px 14px;font-size:15px}
+.trace {background:white;border:1px solid #bccfcf;border-radius:14px;margin:32px 0;padding:20px;line-height:1.65}
+.trace h3 {font-size:21px}
+.trace>p,.trace small {color:var(--muted);font-size:15px;display:block;margin:6px 0 14px}
+.trace details {margin:12px 0 0;font-size:15px;padding:10px 14px}
+.trace details b {display:block;margin-top:12px}
+.player {font-size:15px}
+.player button,.player select {padding:7px 12px;font-weight:600;min-height:40px}
+.player button:disabled {opacity:.44;cursor:default;color:var(--ink);border-color:var(--line)}
+.player .variants:not([hidden]),.controls,.scrub {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.player .variants button[aria-pressed="true"] {background:#dcf3e9;color:#005d49;border-color:#348c78}
+.player .board {border-radius:10px;background-color:#102538;background-image:radial-gradient(#294354 1px,transparent 1px);background-size:15px 15px;color:white;padding:10px 6px;margin:12px 0}
+.player svg {display:block;max-width:620px;margin:auto}
+.wires path {stroke:#507182;stroke-width:3}
+.parts rect {fill:#173447;stroke:#59798a;stroke-width:2}
+.parts .send rect,.parts .receive rect {stroke:var(--pulse);stroke-width:4}
+.parts .receive rect {fill:var(--pulse)}
+.parts text {font:600 23px system-ui,"Microsoft JhengHei",sans-serif}
+.parts .reading {fill:#c8dce9;font:20px Consolas,monospace}
+.parts .receive text {fill:#102538}
+.player .signal {stroke:var(--pulse);stroke-width:5}
+.player polygon {fill:var(--pulse)}
+.packet {fill:white;stroke:var(--pulse);stroke-width:3}
+.route {text-align:center;color:var(--pulse);font-weight:bold;margin:4px 0}
+.controls select {margin-left:auto}
+.controls .play {background:var(--teal);color:white;border-color:var(--teal);min-width:84px}
+.scrub {margin:9px 0;gap:14px}
+.scrub input {flex:1;min-width:60px;margin:0;padding:0;accent-color:var(--teal);cursor:pointer;height:28px}
+.scrub span {font:600 15px var(--mono)}
+.narration {background:#eff6f3;padding:12px 16px;border-radius:8px;min-height:8em;font-size:16px}
+.narration strong {color:var(--teal)}
+.narration p {margin:4px 0 0}
+.trace small {font-size:13px;margin:10px 0}
+@media(max-width:650px){
+ .trace {padding:12px;margin-inline:-6px}
+ .player button,.player select {font-size:14px;padding:6px 8px}
+ .controls,.player .variants:not([hidden]) {gap:5px}
+ .player .board {margin:10px -6px;padding:8px 2px}
+ .controls .play {min-width:65px}
+ .narration {min-height:10em;font-size:15px}
+ .route {font-size:14px}
+}
+@media print {
+ .gallery,.watch,.player {display:none}
+ .trace details>* {display:block}
+}

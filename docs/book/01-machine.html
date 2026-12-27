@@ -4,6 +4,7 @@
 <title>從一台電腦看懂 Machine · WUWACP 架構與實作</title>
 <link rel="icon" href="../assets/wuwacp-logo.svg">
 <link rel="stylesheet" href="../assets/book.css">
+<link rel="stylesheet" href="../assets/trace.css"><script defer src="../assets/trace.js"></script>
 <script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
 </head><body data-base="../">
 <header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
@@ -32,7 +33,7 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 01　 /　 機器與指令</div><h1>從一台電腦看懂 Machine</h1><p class="lead">在 Windows 裡開一個程式，為什麼裡面又能跑一個作業系統？從印出一個 A 開始，看看這台電腦到底藏在哪裡。</p>
+<div class="label">CHAPTER 01　 /　 機器與指令</div><h1>從一台電腦看懂 Machine</h1><p class="lead">在 Windows 裡開一個程式，為什麼裡面又能跑一個作業系統？從印出一個 A 開始，看看這台電腦到底藏在哪裡。</p><a class="watch" href="#trace">▶ 逐步看圖解</a>
 <h2 id="intro1"><a href="#intro1">一個程式怎麼變成一台電腦？</a></h2>
 <p>想像你用 <code>wuwacp.exe</code> 載入一份準備好的系統磁碟，等到畫面出現 <code>wuwaos/&gt;</code>。這串字是命令提示符，意思是「可以打字了」。在後面輸入 <code>ls</code>，就能列出虛擬磁碟裡的檔案和資料夾。結束模擬器，再用同一份磁碟開機，剛才正在執行的指令早已停了，存進磁碟的檔案卻還在。這兩件事怎麼能同時成立？</p>
 <p>把一台電腦拆成幾個問題就能理解。</p>
@@ -83,7 +84,16 @@
 <p>本書提到 bit 0 時，指的是最右邊那格。1 KiB 等於 1024 bytes，1 MiB 等於 1024 KiB。這些單位描述容量。RV64 的 64 則表示一般整數暫存器有 64 個位元，一格暫存器能裝下八個位元組。</p>
 <p><strong>第一次閱讀可以先跳過程式碼。</strong> 下面的硬體圖先跟著 Hart（執行指令的部分）走到 Bus，再走到 UART。想先看整台電腦怎麼開機，可以直接讀<a href="17-firmware.html">第 17 章</a>。想知道剛才那一步加法怎麼做，接著讀<a href="02-hart.html">第 2 章</a>。</p>
 
-<nav class="continue"><a href="02-hart.html">接著讀第 2 章　一條指令的一生 →</a><a href="#s1">深入本章規格 ↓</a></nav>
+<section class="trace" id="trace" data-trace="{&quot;title&quot;: &quot;把 65 送到哪裡？&quot;, &quot;hint&quot;: &quot;先選目的地，再看同一筆資料為什麼會有兩種結果。這裡假設位址不用翻譯，UART 已能傳送。&quot;, &quot;nodes&quot;: [[&quot;暫存器&quot;, &quot;t1 = 65&quot;], [&quot;處理器&quot;, &quot;等待寫入&quot;], [&quot;匯流排&quot;, &quot;等待位址&quot;], [&quot;終端機&quot;, &quot;空白&quot;], [&quot;序列埠&quot;, &quot;UART&quot;], [&quot;記憶體&quot;, &quot;第 8 格 = 0&quot;]], &quot;start&quot;: [[0, 1, &quot;讀出 65&quot;, &quot;CPU 執行 sb，從暫存器 t1 拿出最低的八個位元。這裡存著 65，也就是字母 A 的編碼。&quot;, {&quot;1&quot;: &quot;資料 65&quot;}]], &quot;paths&quot;: {&quot;送到序列埠&quot;: [[1, 2, &quot;寫 0x10000000&quot;, &quot;t0 指向序列埠。CPU 把位址、資料 65 和「寫一格」的要求一起送給匯流排。&quot;, {&quot;2&quot;: &quot;0x10000000&quot;}], [2, 4, &quot;偏移 0，值 65&quot;, &quot;匯流排查到序列埠負責這一段。扣掉起始位址，剛好是第 0 格，也就是傳送位置。&quot;, {&quot;4&quot;: &quot;送出 65&quot;}], [4, 3, &quot;65 → A&quot;, &quot;主機終端機把 65 畫成 A。右邊的記憶體沒有收到這筆寫入。換一個目的地再試試。&quot;, {&quot;3&quot;: &quot;顯示 A&quot;}]], &quot;寫進記憶體&quot;: [[1, 2, &quot;寫 0x80000008&quot;, &quot;只改 t0 裡的位址。這次目的地在記憶體的起點 0x80000000 往後八格。&quot;, {&quot;2&quot;: &quot;0x80000008&quot;}], [2, 5, &quot;偏移 8，值 65&quot;, &quot;RAM 的第 8 格留下 65。序列埠沒有收到字元，左下角的螢幕就維持空白。&quot;, {&quot;5&quot;: &quot;第 8 格 = 65&quot;}]]}}">
+<h3>把 65 送到哪裡？</h3><p>先選目的地，再看同一筆資料為什麼會有兩種結果。這裡假設位址不用翻譯，UART 已能傳送。</p>
+<details><summary>閱讀完整步驟</summary><b>送到序列埠</b><ol><li><strong>讀出 65</strong>　CPU 執行 sb，從暫存器 t1 拿出最低的八個位元。這裡存著 65，也就是字母 A 的編碼。</li>
+<li><strong>寫 0x10000000</strong>　t0 指向序列埠。CPU 把位址、資料 65 和「寫一格」的要求一起送給匯流排。</li>
+<li><strong>偏移 0，值 65</strong>　匯流排查到序列埠負責這一段。扣掉起始位址，剛好是第 0 格，也就是傳送位置。</li>
+<li><strong>65 → A</strong>　主機終端機把 65 畫成 A。右邊的記憶體沒有收到這筆寫入。換一個目的地再試試。</li>
+</ol><b>寫進記憶體</b><ol><li><strong>讀出 65</strong>　CPU 執行 sb，從暫存器 t1 拿出最低的八個位元。這裡存著 65，也就是字母 A 的編碼。</li>
+<li><strong>寫 0x80000008</strong>　只改 t0 裡的位址。這次目的地在記憶體的起點 0x80000000 往後八格。</li>
+<li><strong>偏移 8，值 65</strong>　RAM 的第 8 格留下 65。序列埠沒有收到字元，左下角的螢幕就維持空白。</li>
+</ol></details></section><nav class="continue"><a href="02-hart.html">接著讀第 2 章　一條指令的一生 →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">先分清兩台電腦</a></h2>
 <p>你在 Windows 執行 <code>wuwacp.exe</code>。Windows 與真正執行 C++ 的處理器合稱 <strong>Host（主機）</strong>。這個行程在自己的記憶體裡維護另一台電腦的狀態。它有 RISC-V 的程式計數器、暫存器、RAM 和裝置。執行在裡面的程式，例如 WUWAOS，稱為 <strong>Guest（客體）</strong>。</p>
 <p>回頭看剛才印 A 的第三步。用組語寫就是 <code>sb t1, 0(t0)</code>。<code>sb</code> 是 store byte（存一個位元組），<code>t1</code> 提供數字 65，<code>0(t0)</code> 表示從 t0 取出位址，再加 0。這個號碼屬於虛擬電腦。Windows 和 WUWACP 各有自己的位址安排，模擬器必須查虛擬電腦的分配表，才知道要呼叫哪個裝置。</p>
@@ -219,6 +229,6 @@
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/machine.cpp">src/machine.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/machine.hpp">include/wuwacp/machine.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/main.cpp">src/main.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/machine.cpp">tests/machine.cpp</a></div>
 <nav class="pager"><a href="02-hart.html">→ 一條指令的一生</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#intro1">一個程式怎麼變成一台電腦？</a><a href="#intro2">讓第一個 A 出現在螢幕上</a><a href="#intro3">看到 0x、bit、byte，先看這裡</a><b>深入閱讀</b><a href="#s1">先分清兩台電腦</a><a href="#s2">誰保存哪些狀態</a><a href="#s3">從建立到第一次取指</a><a href="#s4">為什麼有三種開機方式？</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">一個程式怎麼變成一台電腦？</a><a href="#intro2">讓第一個 A 出現在螢幕上</a><a href="#intro3">看到 0x、bit、byte，先看這裡</a><a href="#trace">▶ 互動圖解</a><b>深入閱讀</b><a href="#s1">先分清兩台電腦</a><a href="#s2">誰保存哪些狀態</a><a href="#s3">從建立到第一次取指</a><a href="#s4">為什麼有三種開機方式？</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

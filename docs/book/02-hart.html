@@ -4,6 +4,7 @@
 <title>一條指令的一生 · WUWACP 架構與實作</title>
 <link rel="icon" href="../assets/wuwacp-logo.svg">
 <link rel="stylesheet" href="../assets/book.css">
+<link rel="stylesheet" href="../assets/trace.css"><script defer src="../assets/trace.js"></script>
 <script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
 </head><body data-base="../">
 <header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
@@ -32,7 +33,7 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 02　 /　 機器與指令</div><h1>一條指令的一生</h1><p class="lead">假設你想把 42 記下來。處理器從哪裡讀到這個要求？做完後，哪兩個地方會改變？</p>
+<div class="label">CHAPTER 02　 /　 機器與指令</div><h1>一條指令的一生</h1><p class="lead">假設你想把 42 記下來。處理器從哪裡讀到這個要求？做完後，哪兩個地方會改變？</p><a class="watch" href="#trace">▶ 逐步看圖解</a>
 <h2 id="intro1"><a href="#intro1">先當一次 CPU</a></h2>
 <p>下方這行寫法叫<strong>組合語言</strong>，也常簡稱組語。它把機器指令寫成人能辨認的動作和名稱。先用手指從左往右讀一次。</p>
 <pre><code class="language-asm">addi a0, zero, 42
@@ -73,7 +74,17 @@
 <p>實際上 CPU 只讀到最後一列的四個數字。把它們拿回來叫「取指」，分辨動作、要讀哪格、答案放哪格叫「解碼」，真的做加法並存入答案叫「執行」。下面的原始碼處理的是第一個問題，怎麼知道要拿兩格還是四格？</p>
 <p>這裡還有一個容易看錯的地方。<code>a0</code> 在組語那行是暫存器的名字，在四個十六進位數字裡則是值 <code>0xa0</code>。兩個地方碰巧長得一樣。</p>
 
-<nav class="continue"><a href="03-isa.html">接著讀第 3 章　整數、分支與壓縮編碼 →</a><a href="#s1">深入本章規格 ↓</a></nav>
+<section class="trace" id="trace" data-trace="{&quot;title&quot;: &quot;四個位元組怎麼變成 42？&quot;, &quot;hint&quot;: &quot;跟著一條加法走。圖中分開畫出處理器的工作步驟，取指經過的匯流排合併在箭頭裡。&quot;, &quot;nodes&quot;: [[&quot;下一步 PC&quot;, &quot;0x80000000&quot;], [&quot;取指&quot;, &quot;還沒讀&quot;], [&quot;記憶體&quot;, &quot;13 05 a0 02&quot;], [&quot;答案 a0&quot;, &quot;9&quot;], [&quot;運算&quot;, &quot;等兩個數&quot;], [&quot;解碼&quot;, &quot;尚未辨認&quot;]], &quot;start&quot;: [[0, 1, &quot;從 0x80000000 開始&quot;, &quot;程式計數器（PC）記著下一條指令的位置。處理器先拿到這個位址，還不知道要做加法。&quot;, {&quot;1&quot;: &quot;0x80000000&quot;}], [1, 2, &quot;要求讀兩格&quot;, &quot;先從 PC 指的地方讀兩個位元組。每格放八個位元。&quot;, {}, &quot;request&quot;], [2, 1, &quot;13 05&quot;, &quot;這是十六進位。第一格 0x13 最低兩位是 11，表示還得繼續讀。&quot;, {&quot;1&quot;: &quot;0x0513&quot;}], [1, 2, &quot;再讀 PC + 2&quot;, &quot;取指位置往後移兩格，這次從 0x80000002 讀取。整條指令還沒完成，左上的 PC 暫時不動。&quot;, {}, &quot;request&quot;], [2, 1, &quot;a0 02&quot;, &quot;較早讀到的兩格放在低位，較晚讀到的放在高位。把四格合起來，得到 0x02a00513。&quot;, {&quot;1&quot;: &quot;0x02a00513&quot;}], [1, 5, &quot;辨認指令&quot;, &quot;解碼器從這串數字中找出動作是加法，來源是永遠為零的 x0，另一個數 42 寫在指令裡。&quot;, {&quot;5&quot;: &quot;addi a0,x0,42&quot;}], [5, 4, &quot;0 + 42&quot;, &quot;執行器算出 42。目的地 a0 在指令完成前仍保留原本的值。&quot;, {&quot;4&quot;: &quot;結果 42&quot;}], [4, 3, &quot;寫回 42&quot;, &quot;指令成功完成。a0 從 9 變成 42，這條指令占四格，所以 PC 同時前進到 0x80000004。&quot;, {&quot;0&quot;: &quot;0x80000004&quot;, &quot;3&quot;: &quot;42&quot;}]]}">
+<h3>四個位元組怎麼變成 42？</h3><p>跟著一條加法走。圖中分開畫出處理器的工作步驟，取指經過的匯流排合併在箭頭裡。</p>
+<details><summary>閱讀完整步驟</summary><b></b><ol><li><strong>從 0x80000000 開始</strong>　程式計數器（PC）記著下一條指令的位置。處理器先拿到這個位址，還不知道要做加法。</li>
+<li><strong>要求讀兩格</strong>　先從 PC 指的地方讀兩個位元組。每格放八個位元。</li>
+<li><strong>13 05</strong>　這是十六進位。第一格 0x13 最低兩位是 11，表示還得繼續讀。</li>
+<li><strong>再讀 PC + 2</strong>　取指位置往後移兩格，這次從 0x80000002 讀取。整條指令還沒完成，左上的 PC 暫時不動。</li>
+<li><strong>a0 02</strong>　較早讀到的兩格放在低位，較晚讀到的放在高位。把四格合起來，得到 0x02a00513。</li>
+<li><strong>辨認指令</strong>　解碼器從這串數字中找出動作是加法，來源是永遠為零的 x0，另一個數 42 寫在指令裡。</li>
+<li><strong>0 + 42</strong>　執行器算出 42。目的地 a0 在指令完成前仍保留原本的值。</li>
+<li><strong>寫回 42</strong>　指令成功完成。a0 從 9 變成 42，這條指令占四格，所以 PC 同時前進到 0x80000004。</li>
+</ol></details></section><nav class="continue"><a href="03-isa.html">接著讀第 3 章　整數、分支與壓縮編碼 →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">Hart 是什麼</a></h2>
 <p>Hart 是一條能獨立執行指令的硬體執行緒。WUWACP 目前只有 hart 0。這表示某個時刻只有一份正在使用的程式計數器（PC）和通用暫存器（GPR）。通用暫存器共有 32 個，編號 x0 到 x31。為了方便人閱讀，組語還替它們取了名字，例如 x10 就是 a0。</p>
 <p>那為什麼 WUWAOS 能同時開好幾個程式？一個執行中的程式連同它的資料和進度，稱為行程。核心裡的排程器負責決定下一個輪到誰。換人時先把舊進度記在 RAM，再載入另一個工作的進度，於是每個工作都能接著上次的位置繼續做。</p>
@@ -147,6 +158,6 @@
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/hart.cpp">src/cpu/hart.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/hart.hpp">include/wuwacp/cpu/hart.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/decoder.cpp">src/cpu/decoder.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/decoder.hpp">include/wuwacp/cpu/decoder.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/cpu_state_test.cpp">tests/cpu_state_test.cpp</a></div>
 <nav class="pager"><a href="01-machine.html">← 從一台電腦看懂 Machine</a><a href="03-isa.html">→ 整數、分支與壓縮編碼</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#intro1">先當一次 CPU</a><b>深入閱讀</b><a href="#s1">Hart 是什麼</a><a href="#s2">先讀 16 位元的原因</a><a href="#s3">拆解 ADDI</a><a href="#s4">取指以後的共同介面</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">先當一次 CPU</a><a href="#trace">▶ 互動圖解</a><b>深入閱讀</b><a href="#s1">Hart 是什麼</a><a href="#s2">先讀 16 位元的原因</a><a href="#s3">拆解 ADDI</a><a href="#s4">取指以後的共同介面</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

@@ -20,4 +20,10 @@ git diff --check
 - `@answer 解答` 建立可展開的解答。
 - 附錄使用 `@opcodes`、`@csrs`、`@exceptions` 與 `@files` 產生索引。
 
+## 互動圖解
+
+`book/traces.json` 以章號對應圖解。重建後首頁會列出各圖解，章內以 `#trace` 直接連結。播放器位於 `docs/assets/trace.js`，外觀在 `trace.css`。圖解依教材安排資料流，與模擬器的即時狀態分開。停用 JavaScript 時可展開文字步驟。
+
+每組 `nodes` 由左至右、每列三格，從 0 編號。每格記錄名稱和起始值，空格用 null。`start` 是所有情境共用的步驟，可選的 `paths` 按情境名稱列出其餘步驟。每一步依序填入起點、終點、標題、說明、要更新的節點值，以及可省略的種類（data 資料、request 要求、irq 中斷、control 執行交接）。請讓箭頭連接相鄰方塊，並在手機寬度檢查數值能完整顯示。
+
 版面和教學模型直接維護於 `docs/assets/book.css` 和 `docs/assets/book.js`。首頁、章節 HTML 和 search.js 由產生器寫入。章節更名時一併清理對應的舊 HTML。升級規格基準時需更換 REV、重新核對章節與算例、重跑相關實驗，並確認附錄中的名稱和行號。提交前在桌機和手機寬度檢查首頁、章節、搜尋、表格、圖片與互動題。

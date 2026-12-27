@@ -4,6 +4,7 @@
 <title>例外、中斷與返回 · WUWACP 架構與實作</title>
 <link rel="icon" href="../assets/wuwacp-logo.svg">
 <link rel="stylesheet" href="../assets/book.css">
+<link rel="stylesheet" href="../assets/trace.css"><script defer src="../assets/trace.js"></script>
 <script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
 </head><body data-base="../">
 <header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
@@ -32,7 +33,7 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 06　 /　 特權與記憶體</div><h1>例外、中斷與返回</h1><p class="lead">程式跑到一半，怎麼讓核心先處理一件事，再準確地回來？先分清呼叫服務、中途被打斷和指令出錯。</p>
+<div class="label">CHAPTER 06　 /　 特權與記憶體</div><h1>例外、中斷與返回</h1><p class="lead">程式跑到一半，怎麼讓核心先處理一件事，再準確地回來？先分清呼叫服務、中途被打斷和指令出錯。</p><a class="watch" href="#trace">▶ 逐步看圖解</a>
 <h2 id="intro1"><a href="#intro1">回來時，該不該重做剛才那一步？</a></h2>
 <p>你在普通程式裡要求讀檔案，程式需要請核心去操作磁碟。它把請求資料準備好，執行一條 <code>ecall</code>，意思是「請執行環境接手」。CPU 只能看見有人提出請求。是哪個檔案、能否讀取、要回什麼結果，仍要由核心的程式判斷。</p>
 <p>CPU 暫停原本的指令流程，記下原因和位置，改從事先設定好的入口繼續執行。這整個交接動作通稱 <strong>Trap</strong>。入口就是一個存放處理程式的位址。下面三種情形都可能走這條路，但回來時有個關鍵差別。</p>
@@ -65,7 +66,21 @@
 <p>前兩種是執行特定指令才發生的「例外」。第三種是從外部到來的「中斷」。當上層把某一類事件交給核心處理，這叫<strong>委派</strong>。</p>
 <p>假設這次交給核心，讀紀錄時先找三個名字。<code>sepc</code> 回答「在哪裡停下」，<code>scause</code> 回答「為什麼停下」，<code>stval</code> 提供額外線索，例如讀不到的那個資料位址。讀檔案的程式本身放在哪裡，跟它想讀哪裡，往往差很多。接下來的手算會把這三個格子填上實際數字。</p>
 
-<nav class="continue"><a href="07-bus.html">接著讀第 7 章　實體匯流排、RAM 與 ROM →</a><a href="#s1">深入本章規格 ↓</a></nav>
+<section class="trace" id="trace" data-trace="{&quot;title&quot;: &quot;核心處理完，要回到哪裡？&quot;, &quot;hint&quot;: &quot;假設兩種事件都交給核心處理。比較同一個程式位置遇到不同事件時，返回位址有什麼差別。&quot;, &quot;nodes&quot;: [[&quot;使用者程式&quot;, &quot;0x400124&quot;], [&quot;處理器&quot;, &quot;使用者身分&quot;], [&quot;事件紀錄&quot;, &quot;尚未填寫&quot;], [&quot;返回位置&quot;, &quot;尚未決定&quot;], [&quot;核心&quot;, &quot;等待事件&quot;], [&quot;處理入口&quot;, &quot;0x80201000&quot;]], &quot;start&quot;: [], &quot;paths&quot;: {&quot;主動要求服務&quot;: [[0, 1, &quot;執行 ecall&quot;, &quot;程式主動要求核心服務。這是一條四個位元組的指令。&quot;, {&quot;1&quot;: &quot;環境呼叫&quot;}], [1, 2, &quot;記住原位置&quot;, &quot;硬體保存出發位置到 sepc，原因碼 8 表示使用者程式提出呼叫。&quot;, {&quot;2&quot;: &quot;原因 8&quot;, &quot;3&quot;: &quot;0x400124&quot;}], [2, 5, &quot;切換到核心入口&quot;, &quot;CPU 暫時改用核心的身分，從預先設定的入口繼續取指。&quot;, {&quot;1&quot;: &quot;核心身分&quot;}, &quot;control&quot;], [5, 4, &quot;處理服務&quot;, &quot;入口程式先保存稍後要用的暫存器，再由核心依照請求提供服務。&quot;, {&quot;4&quot;: &quot;服務完成&quot;}, &quot;control&quot;], [4, 3, &quot;加四個位元組&quot;, &quot;如果回到原處，就會重複請求同一件事。核心主動把 sepc 往後移一條。&quot;, {&quot;3&quot;: &quot;0x400128&quot;}], [3, 0, &quot;執行 SRET&quot;, &quot;處理器依照保存的身分和返回位置繼續跑。下一條要做的是呼叫之後的指令。&quot;, {&quot;0&quot;: &quot;0x400128&quot;, &quot;1&quot;: &quot;使用者身分&quot;}, &quot;control&quot;]], &quot;讀取時缺頁&quot;: [[0, 1, &quot;嘗試讀取&quot;, &quot;程式想讀取一筆資料。這次缺少對應的記憶體頁，資料還沒拿到。&quot;, {&quot;1&quot;: &quot;讀取失敗&quot;}], [1, 2, &quot;留下出錯線索&quot;, &quot;硬體保存原來的指令位置。原因碼 13 代表讀取時缺頁，stval 另記下要讀的資料位址。&quot;, {&quot;2&quot;: &quot;原因 13&quot;, &quot;3&quot;: &quot;0x400124&quot;}], [2, 5, &quot;切換到核心入口&quot;, &quot;程式還沒讀到資料就停下來。處理器把控制權移交給核心。&quot;, {&quot;1&quot;: &quot;核心身分&quot;}, &quot;control&quot;], [5, 4, &quot;補上對應頁&quot;, &quot;這個例子假設核心能補好頁表，讓同一個資料位址下次能被找到。&quot;, {&quot;4&quot;: &quot;頁表已補好&quot;}, &quot;control&quot;], [4, 3, &quot;保留原位置&quot;, &quot;讀取還沒有完成。核心保留 sepc，否則程式會拿著舊資料繼續往下跑。&quot;, {&quot;3&quot;: &quot;0x400124&quot;}], [3, 0, &quot;執行 SRET&quot;, &quot;CPU 回到原本出錯的那一條，再試一次讀取。比較另一個情境，哪一步改了返回位置？&quot;, {&quot;0&quot;: &quot;重試原指令&quot;, &quot;1&quot;: &quot;使用者身分&quot;}, &quot;control&quot;]]}}">
+<h3>核心處理完，要回到哪裡？</h3><p>假設兩種事件都交給核心處理。比較同一個程式位置遇到不同事件時，返回位址有什麼差別。</p>
+<details><summary>閱讀完整步驟</summary><b>主動要求服務</b><ol><li><strong>執行 ecall</strong>　程式主動要求核心服務。這是一條四個位元組的指令。</li>
+<li><strong>記住原位置</strong>　硬體保存出發位置到 sepc，原因碼 8 表示使用者程式提出呼叫。</li>
+<li><strong>切換到核心入口</strong>　CPU 暫時改用核心的身分，從預先設定的入口繼續取指。</li>
+<li><strong>處理服務</strong>　入口程式先保存稍後要用的暫存器，再由核心依照請求提供服務。</li>
+<li><strong>加四個位元組</strong>　如果回到原處，就會重複請求同一件事。核心主動把 sepc 往後移一條。</li>
+<li><strong>執行 SRET</strong>　處理器依照保存的身分和返回位置繼續跑。下一條要做的是呼叫之後的指令。</li>
+</ol><b>讀取時缺頁</b><ol><li><strong>嘗試讀取</strong>　程式想讀取一筆資料。這次缺少對應的記憶體頁，資料還沒拿到。</li>
+<li><strong>留下出錯線索</strong>　硬體保存原來的指令位置。原因碼 13 代表讀取時缺頁，stval 另記下要讀的資料位址。</li>
+<li><strong>切換到核心入口</strong>　程式還沒讀到資料就停下來。處理器把控制權移交給核心。</li>
+<li><strong>補上對應頁</strong>　這個例子假設核心能補好頁表，讓同一個資料位址下次能被找到。</li>
+<li><strong>保留原位置</strong>　讀取還沒有完成。核心保留 sepc，否則程式會拿著舊資料繼續往下跑。</li>
+<li><strong>執行 SRET</strong>　CPU 回到原本出錯的那一條，再試一次讀取。比較另一個情境，哪一步改了返回位置？</li>
+</ol></details></section><nav class="continue"><a href="07-bus.html">接著讀第 7 章　實體匯流排、RAM 與 ROM →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">兩條路匯入相同入口</a></h2>
 <p>同步例外是目前指令造成的事件，例如非法編碼。非同步中斷由裝置或軟體設為待處理，Machine 在下一次取指前評估。以 64 位 cause 表示時，bit 63 是中斷標誌，剩下的位元表示事件編號。同步的 5 是讀取存取錯誤，中斷的 5 是監督者計時器，不能只印低位。</p>
 <ol class="flow"><li>判斷事件</li><li>委派至 M 或 S</li><li>儲存 EPC、cause、tval</li><li>更新狀態並跳到向量</li><li>軟體處理後 xRET</li></ol>
@@ -211,6 +226,6 @@
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/trap.cpp">src/cpu/trap.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/exception.hpp">include/wuwacp/cpu/exception.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/hart.cpp">src/cpu/hart.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/machine.cpp">src/machine.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/privilege.cpp">tests/privilege.cpp</a></div>
 <nav class="pager"><a href="05-csr.html">← 特權模式與 CSR</a><a href="07-bus.html">→ 實體匯流排、RAM 與 ROM</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#intro1">回來時，該不該重做剛才那一步？</a><b>深入閱讀</b><a href="#s1">兩條路匯入相同入口</a><a href="#s2">選擇目標與入口</a><a href="#s3">手算 U → S → U</a><a href="#s4">原因碼速查</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">回來時，該不該重做剛才那一步？</a><a href="#trace">▶ 互動圖解</a><b>深入閱讀</b><a href="#s1">兩條路匯入相同入口</a><a href="#s2">選擇目標與入口</a><a href="#s3">手算 U → S → U</a><a href="#s4">原因碼速查</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

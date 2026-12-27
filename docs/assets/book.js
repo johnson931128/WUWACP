@@ -33,7 +33,7 @@ if (menu) {
   $("aside").scrollTop = active.offsetTop - $("aside").clientHeight / 2;
   menu.onclick = () => toggleMenu(!$("aside").classList.contains("open"));
   $("main").addEventListener("click", () => toggleMenu(false));
-  const sections = [...document.querySelectorAll("article h2")];
+  const sections = [...document.querySelectorAll("article h2, article .trace")];
   function highlight() {
     const current = sections.filter(h => h.getBoundingClientRect().top < 140).pop() || sections[0];
     document.querySelectorAll(".toc a").forEach(a => a.classList.toggle("active", a.hash === "#" + current.id));

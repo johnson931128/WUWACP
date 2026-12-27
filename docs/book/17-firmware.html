@@ -4,6 +4,7 @@
 <title>從 Reset ROM 到 WUWAOS · WUWACP 架構與實作</title>
 <link rel="icon" href="../assets/wuwacp-logo.svg">
 <link rel="stylesheet" href="../assets/book.css">
+<link rel="stylesheet" href="../assets/trace.css"><script defer src="../assets/trace.js"></script>
 <script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
 </head><body data-base="../">
 <header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
@@ -32,7 +33,7 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 17　 /　 載入與開機</div><h1>從 Reset ROM 到 WUWAOS</h1><p class="lead">你按下 Enter 啟動 WUWACP，直到畫面出現 wuwaos/>，中間有哪些程式先後接手？這一章可以直接從這裡讀起。</p>
+<div class="label">CHAPTER 17　 /　 載入與開機</div><h1>從 Reset ROM 到 WUWAOS</h1><p class="lead">你按下 Enter 啟動 WUWACP，直到畫面出現 wuwaos/>，中間有哪些程式先後接手？這一章可以直接從這裡讀起。</p><a class="watch" href="#trace">▶ 逐步看圖解</a>
 <h2 id="intro1"><a href="#intro1">先把三個檔案分清楚</a></h2>
 <p>假設你已經準備好下面三份檔案。你在主機上執行的 <code>wuwacp.exe</code> 負責模擬電腦，WUWAOS 則要在這台電腦裡自己完成開機。你可以先把「映像」理解成把一塊儲存裝置裡的內容，按順序存成主機上的一個檔案。</p>
 <div class="scroll"><table>
@@ -83,7 +84,21 @@
 <p>所以看到 <code>boot: /boot/kernel.elf missing</code> 時，已經知道韌體和載入程式都跑起來了，而且程式已通過前面的磁碟格式檢查。這條訊息也可能來自目錄或檔案紀錄讀取失敗。先查磁碟內容，比從 CPU 第一條指令重新猜有用。</p>
 <p>到這裡已經能解釋整條開機路徑。想動手試可以去<a href="19-lab.html">第 19 章</a>。接下來把每次交接對應到真正的位址與程式碼。</p>
 
-<nav class="continue"><a href="18-tools.html">接著讀第 18 章　命令列與組語工作臺 →</a><a href="#s1">深入本章規格 ↓</a></nav>
+<section class="trace" id="trace" data-trace="{&quot;title&quot;: &quot;從按下 Enter 到 WUWAOS 開機&quot;, &quot;hint&quot;: &quot;這是一顆 CPU 先後執行的程式。紫色線表示換下一段程式執行，綠色線表示搬資料。試著換成找不到核心的磁碟。&quot;, &quot;nodes&quot;: [[&quot;重設 ROM&quot;, &quot;0x1000&quot;], [&quot;韌體&quot;, &quot;OpenSBI&quot;], [&quot;載入程式&quot;, &quot;Flash&quot;], [&quot;命令列&quot;, &quot;Shell&quot;], [&quot;記憶體&quot;, &quot;等待核心&quot;], [&quot;虛擬磁碟&quot;, &quot;WUFS&quot;]], &quot;start&quot;: [[0, 1, &quot;六條指令準備好開機資訊&quot;, &quot;CPU 從 0x1000 開始執行，取得這台電腦的硬體說明位置，然後跳到記憶體中的 OpenSBI。&quot;, {&quot;1&quot;: &quot;0x80000000&quot;}, &quot;control&quot;], [1, 2, &quot;韌體交棒&quot;, &quot;OpenSBI 設定好權限和中斷後，讓 CPU 去執行 Flash 裡的載入程式。核心還留在磁碟裡。&quot;, {&quot;2&quot;: &quot;0x20000000&quot;}, &quot;control&quot;], [2, 5, &quot;先讀磁碟的說明&quot;, &quot;載入程式透過 VirtIO 讀第 0 區，辨認 WUFS 格式，再檢查日誌。假設這兩步都成功。&quot;, {&quot;5&quot;: &quot;格式正確&quot;}, &quot;request&quot;], [2, 5, &quot;找 /boot/kernel.elf&quot;, &quot;載入程式從根目錄找到 boot，再查裡面有沒有 kernel.elf。磁碟只會按磁區交資料，檔名由載入程式解讀。&quot;, {&quot;2&quot;: &quot;查找核心&quot;}, &quot;request&quot;]], &quot;paths&quot;: {&quot;正常磁碟&quot;: [[5, 4, &quot;把核心讀到記憶體&quot;, &quot;磁碟裝置把一區區資料送進 RAM。載入程式檢查檔案格式，再把每段程式和資料放到指定位置。&quot;, {&quot;4&quot;: &quot;核心已載入&quot;}], [2, 4, &quot;跳到核心入口&quot;, &quot;載入程式重設磁碟通訊狀態，保留檔案內容，把開機資訊交給核心，讓 CPU 從 0x80200000 開始執行。&quot;, {&quot;4&quot;: &quot;0x80200000&quot;}, &quot;control&quot;], [4, 3, &quot;核心啟動命令列&quot;, &quot;核心接手記憶體、裝置和檔案系統。看到 wuwaos/&gt; 之後，就可以輸入 ls 查看目錄。&quot;, {&quot;3&quot;: &quot;wuwaos/&gt;&quot;}, &quot;control&quot;]], &quot;缺少核心&quot;: [[5, 2, &quot;目錄裡沒有核心&quot;, &quot;讀到的目錄中缺少 kernel.elf。載入程式印出 boot: /boot/kernel.elf missing。核心沒有被載入，畫面也不會出現命令提示符。&quot;, {&quot;2&quot;: &quot;停止交接&quot;, &quot;5&quot;: &quot;缺少核心&quot;}]]}}">
+<h3>從按下 Enter 到 WUWAOS 開機</h3><p>這是一顆 CPU 先後執行的程式。紫色線表示換下一段程式執行，綠色線表示搬資料。試著換成找不到核心的磁碟。</p>
+<details><summary>閱讀完整步驟</summary><b>正常磁碟</b><ol><li><strong>六條指令準備好開機資訊</strong>　CPU 從 0x1000 開始執行，取得這台電腦的硬體說明位置，然後跳到記憶體中的 OpenSBI。</li>
+<li><strong>韌體交棒</strong>　OpenSBI 設定好權限和中斷後，讓 CPU 去執行 Flash 裡的載入程式。核心還留在磁碟裡。</li>
+<li><strong>先讀磁碟的說明</strong>　載入程式透過 VirtIO 讀第 0 區，辨認 WUFS 格式，再檢查日誌。假設這兩步都成功。</li>
+<li><strong>找 /boot/kernel.elf</strong>　載入程式從根目錄找到 boot，再查裡面有沒有 kernel.elf。磁碟只會按磁區交資料，檔名由載入程式解讀。</li>
+<li><strong>把核心讀到記憶體</strong>　磁碟裝置把一區區資料送進 RAM。載入程式檢查檔案格式，再把每段程式和資料放到指定位置。</li>
+<li><strong>跳到核心入口</strong>　載入程式重設磁碟通訊狀態，保留檔案內容，把開機資訊交給核心，讓 CPU 從 0x80200000 開始執行。</li>
+<li><strong>核心啟動命令列</strong>　核心接手記憶體、裝置和檔案系統。看到 wuwaos/&gt; 之後，就可以輸入 ls 查看目錄。</li>
+</ol><b>缺少核心</b><ol><li><strong>六條指令準備好開機資訊</strong>　CPU 從 0x1000 開始執行，取得這台電腦的硬體說明位置，然後跳到記憶體中的 OpenSBI。</li>
+<li><strong>韌體交棒</strong>　OpenSBI 設定好權限和中斷後，讓 CPU 去執行 Flash 裡的載入程式。核心還留在磁碟裡。</li>
+<li><strong>先讀磁碟的說明</strong>　載入程式透過 VirtIO 讀第 0 區，辨認 WUFS 格式，再檢查日誌。假設這兩步都成功。</li>
+<li><strong>找 /boot/kernel.elf</strong>　載入程式從根目錄找到 boot，再查裡面有沒有 kernel.elf。磁碟只會按磁區交資料，檔名由載入程式解讀。</li>
+<li><strong>目錄裡沒有核心</strong>　讀到的目錄中缺少 kernel.elf。載入程式印出 boot: /boot/kernel.elf missing。核心沒有被載入，畫面也不會出現命令提示符。</li>
+</ol></details></section><nav class="continue"><a href="18-tools.html">接著讀第 18 章　命令列與組語工作臺 →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">開機前，哪些資料已在 RAM？</a></h2>
 <p>Host 準備不超過 2 MiB 的非空原始 FW_DYNAMIC、剛好 32 MiB 的唯讀 Flash 映像，以及可寫的磁碟後端。Machine 把韌體放在 RAM 底部，建立 DTB，映射 ROM、Flash、CLINT、PLIC、UART 和 VirtIO。此時 PC 還在 <code>0x1000</code>，核心 ELF 留在檔案系統中。</p>
 <ol class="flow"><li>0x1000 Reset ROM</li><li>0x80000000 OpenSBI</li><li>0x20000000 Flash Loader</li><li>VirtIO 讀 WUFS</li><li>0x80200000 核心</li></ol>
@@ -170,6 +185,6 @@ template &lt;class T&gt; MemoryResult&lt;T&gt; Rom::read(std::uint64_t a, Access
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/rom.cpp">src/memory/rom.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/memory/rom.hpp">include/wuwacp/memory/rom.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/machine.cpp">src/machine.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/rom.cpp">tests/rom.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/firmware.py">tests/firmware.py</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/docs/FIRMWARE.md">docs/FIRMWARE.md</a></div>
 <nav class="pager"><a href="16-direct.html">← 裝置樹與 Direct Boot</a><a href="18-tools.html">→ 命令列與組語工作臺</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#intro1">先把三個檔案分清楚</a><a href="#intro2">從通電到能打指令，分成五站</a><a href="#intro3">再慢看一次，怎麼從一堆數字找到檔案？</a><b>深入閱讀</b><a href="#s1">開機前，哪些資料已在 RAM？</a><a href="#s2">六條指令的工作</a><a href="#s3">M-mode 建立下層執行環境</a><a href="#s4">Flash 如何找到檔案</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">先把三個檔案分清楚</a><a href="#intro2">從通電到能打指令，分成五站</a><a href="#intro3">再慢看一次，怎麼從一堆數字找到檔案？</a><a href="#trace">▶ 互動圖解</a><b>深入閱讀</b><a href="#s1">開機前，哪些資料已在 RAM？</a><a href="#s2">六條指令的工作</a><a href="#s3">M-mode 建立下層執行環境</a><a href="#s4">Flash 如何找到檔案</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

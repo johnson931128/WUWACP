@@ -4,6 +4,7 @@
 <title>實體匯流排、RAM 與 ROM · WUWACP 架構與實作</title>
 <link rel="icon" href="../assets/wuwacp-logo.svg">
 <link rel="stylesheet" href="../assets/book.css">
+<link rel="stylesheet" href="../assets/trace.css"><script defer src="../assets/trace.js"></script>
 <script defer src="../assets/search.js"></script><script defer src="../assets/book.js"></script>
 </head><body data-base="../">
 <header><nav><button id="menu" aria-expanded="false">目錄</button><a class="brand" href="../index.html"><img width="36" height="36" alt="" src="../assets/wuwacp-logo.svg">WUWACP</a>
@@ -32,7 +33,7 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 07　 /　 特權與記憶體</div><h1>實體匯流排、RAM 與 ROM</h1><p class="lead">CPU 只說「我要寫到這個號碼」，誰決定這筆資料該進記憶體還是送往螢幕？</p>
+<div class="label">CHAPTER 07　 /　 特權與記憶體</div><h1>實體匯流排、RAM 與 ROM</h1><p class="lead">CPU 只說「我要寫到這個號碼」，誰決定這筆資料該進記憶體還是送往螢幕？</p><a class="watch" href="#trace">▶ 逐步看圖解</a>
 <h2 id="intro1"><a href="#intro1">跟著兩筆寫入找收件人</a></h2>
 <p>假設位址已經換算完成，CPU 要把 65 寫出去。你可以先把匯流排想成一張分配表。機器啟動時，每個硬體先登記自己負責哪一段號碼。當 CPU 提出要求，匯流排就去查表，找到負責的硬體，再把資料和位置交給它。</p>
 <div class="scroll"><table>
@@ -63,7 +64,29 @@
 <p>第二列的「第 0 格」有特別用途，寫入會送出一個字元，讀取則可能拿走一個剛收到的字元。同樣使用 CPU 的讀寫指令，卻讓裝置執行動作，這種接法稱為<strong>記憶體映射輸入輸出</strong>，簡寫 MMIO。</p>
 <p>還要告訴匯流排一次要幾格。假設某個區域只剩最後兩格，一次寫四格就會超出去。即使隔壁剛好也有裝置，本機也會拒絕整筆交易。在下方算例試試看，把位址設成 <code>0x87ffffff</code>，模式選 Firmware，將寬度從 1 改到 2，觀察哪個條件先失敗。</p>
 
-<nav class="continue"><a href="08-sv39.html">接著讀第 8 章　Sv39 三層頁表與缺頁 →</a><a href="#s1">深入本章規格 ↓</a></nav>
+<section class="trace" id="trace" data-trace="{&quot;title&quot;: &quot;整機接線，從按下 A 到螢幕回送&quot;, &quot;hint&quot;: &quot;假設核心已開啟輸入中斷，並安排好位址對應。跟著同一個 A 走。灰線是本例用到的連接，箭頭是這一步的方向。&quot;, &quot;nodes&quot;: [[&quot;鍵盤&quot;, &quot;按下 A&quot;], [&quot;中斷控制器&quot;, &quot;PLIC&quot;], [&quot;處理器&quot;, &quot;執行程式&quot;], [&quot;序列埠&quot;, &quot;UART&quot;], [&quot;匯流排&quot;, &quot;Bus&quot;], [&quot;位址翻譯&quot;, &quot;MMU&quot;], [&quot;螢幕&quot;, &quot;空白&quot;], [&quot;記憶體&quot;, &quot;RAM&quot;], null], &quot;start&quot;: [[0, 3, &quot;接收字元 65&quot;, &quot;主機把鍵盤輸入交給序列埠。A 的數字是 65，它會先留在裝置裡。&quot;, {&quot;3&quot;: &quot;A 排隊&quot;}], [3, 1, &quot;發出來源 10 的請求&quot;, &quot;序列埠告訴控制器「有字來了」。注意這條路繞過匯流排，沒有把字元搬走。&quot;, {&quot;1&quot;: &quot;10 待處理&quot;}, &quot;irq&quot;], [1, 2, &quot;外部中斷&quot;, &quot;控制器提醒 CPU。假設中斷已允許進入，CPU 暫停原工作，開始跑核心處理程式。&quot;, {&quot;2&quot;: &quot;進入核心&quot;}, &quot;irq&quot;], [2, 5, &quot;要求讀取中斷來源&quot;, &quot;核心想知道哪個裝置要找它。CPU 提出讀取要求，MMU 把程式用的位址換成實體位址。&quot;, {&quot;5&quot;: &quot;0x0c200004&quot;}, &quot;request&quot;], [5, 4, &quot;讀 0x0c200004&quot;, &quot;這個實體位址屬於中斷控制器。匯流排將讀取要求送往對應的欄位。&quot;, {&quot;4&quot;: &quot;找控制器&quot;}, &quot;request&quot;], [4, 1, &quot;領取最高優先的來源&quot;, &quot;控制器收到讀取要求。假設這時只有 UART 提出請求。&quot;, {&quot;1&quot;: &quot;10 已領取&quot;}, &quot;request&quot;], [1, 4, &quot;回傳 10&quot;, &quot;控制器回覆來源編號。回去的是 10，字元 65 此時還在序列埠。&quot;, {&quot;4&quot;: &quot;來源 10&quot;}], [4, 2, &quot;核心認出序列埠&quot;, &quot;處理器取到編號 10，核心就知道該呼叫序列埠的驅動程式。圖中回傳值直接畫回 CPU。&quot;, {&quot;2&quot;: &quot;找 UART&quot;}], [2, 5, &quot;這次讀字元&quot;, &quot;驅動要求讀取序列埠的資料位置。這次要找的是另一個位址。&quot;, {&quot;5&quot;: &quot;0x10000000&quot;}, &quot;request&quot;], [5, 4, &quot;讀 0x10000000&quot;, &quot;翻譯後的實體位址落在 UART 的範圍裡。&quot;, {&quot;4&quot;: &quot;找 UART&quot;}, &quot;request&quot;], [4, 3, &quot;讀取序列埠第 0 格&quot;, &quot;匯流排只交出相對於裝置起點的偏移量 0，並要求讀一個位元組。&quot;, {}, &quot;request&quot;], [3, 4, &quot;取出 65&quot;, &quot;UART 交出 A。接收區已空，通知線也跟著放下。&quot;, {&quot;3&quot;: &quot;接收區空&quot;, &quot;4&quot;: &quot;資料 65&quot;}], [4, 2, &quot;CPU 拿到 A&quot;, &quot;現在字元才進入 CPU 的暫存器。接下來把它存一份，再回送到螢幕。&quot;, {&quot;2&quot;: &quot;手上有 A&quot;}], [2, 4, &quot;寫入要求經過 MMU&quot;, &quot;後面的寫入都把位址翻譯合併在這一步。假設程式選了 RAM 中一格可寫的空間來保存 A。&quot;, {&quot;4&quot;: &quot;寫 65&quot;, &quot;5&quot;: &quot;記憶體位址&quot;}, &quot;request&quot;], [4, 7, &quot;在 RAM 留下一份&quot;, &quot;記憶體保存 65。CPU 的暫存器也仍有 65，所以不用重新從記憶體讀一次。&quot;, {&quot;7&quot;: &quot;保存 A&quot;}], [2, 4, &quot;改寫序列埠&quot;, &quot;這次資料還是 65，目的地換成序列埠。讀第 0 格會取字，寫第 0 格會送字。&quot;, {&quot;4&quot;: &quot;送出 65&quot;, &quot;5&quot;: &quot;0x10000000&quot;}, &quot;request&quot;], [4, 3, &quot;交給傳送端&quot;, &quot;序列埠透過傳送端輸出 65，接收區仍是空的。&quot;, {&quot;3&quot;: &quot;傳送 A&quot;}], [3, 6, &quot;看到 A&quot;, &quot;終端機顯示 A。畫面上的 A 和 RAM 裡的 A 是兩次寫入的結果。&quot;, {&quot;6&quot;: &quot;A&quot;}], [2, 4, &quot;通知處理完成&quot;, &quot;最後，核心把領到的來源編號 10 寫回控制器。這筆寫入同樣經過 MMU。&quot;, {&quot;4&quot;: &quot;完成 10&quot;, &quot;5&quot;: &quot;0x0c200004&quot;}, &quot;request&quot;], [4, 1, &quot;交回 10&quot;, &quot;控制器結束本次服務。回頭比較，通知、領取編號、讀取字元和完成服務，各自走過哪些線？&quot;, {&quot;1&quot;: &quot;等待新請求&quot;, &quot;2&quot;: &quot;處理完畢&quot;, &quot;3&quot;: &quot;接收區空&quot;}]]}">
+<h3>整機接線，從按下 A 到螢幕回送</h3><p>假設核心已開啟輸入中斷，並安排好位址對應。跟著同一個 A 走。灰線是本例用到的連接，箭頭是這一步的方向。</p>
+<details><summary>閱讀完整步驟</summary><b></b><ol><li><strong>接收字元 65</strong>　主機把鍵盤輸入交給序列埠。A 的數字是 65，它會先留在裝置裡。</li>
+<li><strong>發出來源 10 的請求</strong>　序列埠告訴控制器「有字來了」。注意這條路繞過匯流排，沒有把字元搬走。</li>
+<li><strong>外部中斷</strong>　控制器提醒 CPU。假設中斷已允許進入，CPU 暫停原工作，開始跑核心處理程式。</li>
+<li><strong>要求讀取中斷來源</strong>　核心想知道哪個裝置要找它。CPU 提出讀取要求，MMU 把程式用的位址換成實體位址。</li>
+<li><strong>讀 0x0c200004</strong>　這個實體位址屬於中斷控制器。匯流排將讀取要求送往對應的欄位。</li>
+<li><strong>領取最高優先的來源</strong>　控制器收到讀取要求。假設這時只有 UART 提出請求。</li>
+<li><strong>回傳 10</strong>　控制器回覆來源編號。回去的是 10，字元 65 此時還在序列埠。</li>
+<li><strong>核心認出序列埠</strong>　處理器取到編號 10，核心就知道該呼叫序列埠的驅動程式。圖中回傳值直接畫回 CPU。</li>
+<li><strong>這次讀字元</strong>　驅動要求讀取序列埠的資料位置。這次要找的是另一個位址。</li>
+<li><strong>讀 0x10000000</strong>　翻譯後的實體位址落在 UART 的範圍裡。</li>
+<li><strong>讀取序列埠第 0 格</strong>　匯流排只交出相對於裝置起點的偏移量 0，並要求讀一個位元組。</li>
+<li><strong>取出 65</strong>　UART 交出 A。接收區已空，通知線也跟著放下。</li>
+<li><strong>CPU 拿到 A</strong>　現在字元才進入 CPU 的暫存器。接下來把它存一份，再回送到螢幕。</li>
+<li><strong>寫入要求經過 MMU</strong>　後面的寫入都把位址翻譯合併在這一步。假設程式選了 RAM 中一格可寫的空間來保存 A。</li>
+<li><strong>在 RAM 留下一份</strong>　記憶體保存 65。CPU 的暫存器也仍有 65，所以不用重新從記憶體讀一次。</li>
+<li><strong>改寫序列埠</strong>　這次資料還是 65，目的地換成序列埠。讀第 0 格會取字，寫第 0 格會送字。</li>
+<li><strong>交給傳送端</strong>　序列埠透過傳送端輸出 65，接收區仍是空的。</li>
+<li><strong>看到 A</strong>　終端機顯示 A。畫面上的 A 和 RAM 裡的 A 是兩次寫入的結果。</li>
+<li><strong>通知處理完成</strong>　最後，核心把領到的來源編號 10 寫回控制器。這筆寫入同樣經過 MMU。</li>
+<li><strong>交回 10</strong>　控制器結束本次服務。回頭比較，通知、領取編號、讀取字元和完成服務，各自走過哪些線？</li>
+</ol></details></section><nav class="continue"><a href="08-sv39.html">接著讀第 8 章　Sv39 三層頁表與缺頁 →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">一筆要求需要四種資訊</a></h2>
 <p>一筆交易包含目標地址、類型、寬度，以及寫入時的值。MemoryInterface 提供 u8、u16、u32、u64 的讀寫方法。Fetch 與 Load 都是讀，但裝置可以只接受普通資料讀取。AMO 的讀取部分用 Store 類型檢查。傳回的 MemoryError 由 CPU 按原事件轉成例外。</p>
 <p><code>PhysicalBus</code> 使用區域表。每個區域存 base、size 和端點參照。登記時拒絕零長度、位址回繞與重疊。令 A 是交易起點，W 是寬度。先比較 <code>A &gt;= base</code>、<code>W &lt;= size</code>，再檢查 <code>A - base &lt;= size - W</code>。這種寫法避免先計算 A+W 造成 64 位溢位。</p>
@@ -160,6 +183,6 @@ template&lt;class T&gt;</code></pre></div>
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/memory/memory_interface.hpp">include/wuwacp/memory/memory_interface.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/physical_bus.cpp">src/memory/physical_bus.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/ram.cpp">src/memory/ram.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/rom.cpp">src/memory/rom.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/bus.cpp">tests/bus.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/ram.cpp">tests/ram.cpp</a></div>
 <nav class="pager"><a href="06-trap.html">← 例外、中斷與返回</a><a href="08-sv39.html">→ Sv39 三層頁表與缺頁</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#intro1">跟著兩筆寫入找收件人</a><b>深入閱讀</b><a href="#s1">一筆要求需要四種資訊</a><a href="#s2">本版地址表</a><a href="#s3">位元組如何組回數值</a><a href="#s4">端點與除錯器</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">跟著兩筆寫入找收件人</a><a href="#trace">▶ 互動圖解</a><b>深入閱讀</b><a href="#s1">一筆要求需要四種資訊</a><a href="#s2">本版地址表</a><a href="#s3">位元組如何組回數值</a><a href="#s4">端點與除錯器</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>
