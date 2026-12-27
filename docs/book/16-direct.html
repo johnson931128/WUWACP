@@ -32,7 +32,22 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 16　 /　 載入與開機</div><h1>裝置樹與 Direct Boot</h1><p class="lead">核心如何得知可用記憶體、計時頻率與中斷接線？拆開 a1 指向的二進位資料，再跟一次設定期限的 SBI 呼叫。</p>
+<div class="label">CHAPTER 16　 /　 載入與開機</div><h1>裝置樹與 Direct Boot</h1><p class="lead">核心剛開始執行，怎麼知道電腦有多少記憶體、鍵盤資料去哪裡拿？先看開機時交給它的那份清單。</p>
+<h2 id="intro1"><a href="#intro1">如果只把核心放進 RAM</a></h2>
+<p>核心是作業系統裡負責管理記憶體、分配處理器時間、操作裝置的部分。現在假設它的第一條指令已經能執行。它想印出「我啟動了」，至少得知道<strong>這台機器用哪一種輸出裝置、送資料要寫到哪裡</strong>。</p>
+<p>如果把所有位址都寫死在核心裡，換一台配置不同的機器就可能出錯。一種常見的做法是讓開機環境整理一份硬體說明。這份說明像一棵樹。根代表整台機器，下一層列出處理器、記憶體、序列埠等項目，每項下面再列細節，這就是<strong>裝置樹</strong>。</p>
+<p>想像你在序列埠項目讀到以下資料。這是為了閱讀方便而翻成中文的示意。</p>
+<pre><code class="language-text">序列埠
+  種類          ns16550a
+  起始位址      0x10000000
+  負責通知誰    中斷控制器 2
+  裝置編號      10
+</code></pre>
+<p>第一行幫忙選擇懂這種硬體的驅動程式。第二行讓驅動知道往哪裡送字。後兩行則告訴核心，哪一個控制器回報了哪個編號時，應該回來找這個驅動程式。這份說明本身不會傳送任何字元，真正處理讀寫的仍是<a href="10-uart.html">第 10 章的 UART</a>。</p>
+<p>為了讓核心找得到這份說明，開機環境把樹整理成一串能放進記憶體的資料。這種攤平的格式叫 FDT，存下來的那一整塊資料常稱為 DTB。開機時用暫存器 <code>a1</code> 把它的<strong>起始位址</strong>交給核心，這樣一個暫存器就能指向整份清單。</p>
+<p>本章用 Direct（直接啟動）來看這件事。模擬器先放好核心、填好開機資訊，就讓核心開始工作。若核心需要向更高權限請求服務，雙方遵守的呼叫約定叫 SBI。本模式由模擬器提供少數服務，下一章改由實際執行的 OpenSBI 韌體接手。</p>
+
+<nav class="continue"><a href="17-firmware.html">接著讀第 17 章　從 Reset ROM 到 WUWAOS →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">三類交接資料</a></h2>
 <p>Direct 模式將核心 ELF 載入 128 MiB RAM，頂部 2 MiB 留給裝置樹。以 WUWAOS 為例，PC 為 <code>0x80200000</code>。a0 是 Hart ID 0，a1 是 <code>0x87e00000</code>。這兩個值傳遞「我是誰」與「硬體資訊在哪裡」。第三類資料是 CPU 本身的初始狀態。</p>
 <div class="source"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/machine.cpp#L119-L125">src/machine.cpp  L119–125 ↗</a><pre><code>        hart_.write_register(11, ram_base + dtb_offset);
@@ -126,6 +141,6 @@
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/device_tree.cpp">src/device_tree.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/device_tree.hpp">include/wuwacp/device_tree.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/direct_boot.cpp">src/direct_boot.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/machine.cpp">src/machine.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/machine_test.cpp">tests/machine_test.cpp</a></div>
 <nav class="pager"><a href="15-elf.html">← 從 ELF 到第一個字元</a><a href="17-firmware.html">→ 從 Reset ROM 到 WUWAOS</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#s1">三類交接資料</a><a href="#s2">讀一棵攤平的樹</a><a href="#s3">一次 S-mode ECALL</a><a href="#s4">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">如果只把核心放進 RAM</a><b>深入閱讀</b><a href="#s1">三類交接資料</a><a href="#s2">讀一棵攤平的樹</a><a href="#s3">一次 S-mode ECALL</a><a href="#s4">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

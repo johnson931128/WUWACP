@@ -32,7 +32,18 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 09　 /　 特權與記憶體</div><h1>PMP 與實體記憶體保護</h1><p class="lead">了解韌體怎麼保護自身、哪些 CSR 決定地址範圍，以及跨越保護邊界時由哪一條規則作主。</p>
+<div class="label">CHAPTER 09　 /　 特權與記憶體</div><h1>PMP 與實體記憶體保護</h1><p class="lead">如果核心可以自己改頁表，誰來保護開機韌體使用的記憶體？用一筆被拒絕的寫入看懂第二層檢查。</p>
+<h2 id="intro1"><a href="#intro1">查到位址之後，還要問誰？</a></h2>
+<p>韌體是電腦啟動初期執行的程式。這台電腦使用的韌體叫 OpenSBI。交棒給作業系統以後，核心有時還會請它設定計時器。所以放置韌體的那一段 RAM 仍然要保留。</p>
+<p>假設核心的頁表把某一頁標成「可以寫」，但對應到的實體位置剛好在韌體保護區。為了看清楚兩次檢查的分工，先假設頁表本身可以正常讀取，韌體已把目標區設為禁止核心寫入。</p>
+<ol>
+<li>記憶體管理單元先查頁表。這次找得到頁，頁表也允許寫入。</li>
+<li>取得實體位址後，CPU 再依照<strong>實體記憶體保護</strong>（PMP）規則，檢查目前身分能不能寫這一段。</li>
+<li>規則拒絕。寫入不會抵達 RAM。核心收到的是實體存取錯誤（Access Fault）。就算一再修改頁表，把它設成可寫，也無法解除這個限制。</li>
+</ol>
+<p>反過來，如果第一步就發現頁表只准讀，這次寫入會得到頁面錯誤（Page Fault）。兩次都「寫不進去」，要查的設定卻完全不同。讀下方的規則表時，先找<strong>管哪一段</strong>，再找<strong>准許做什麼</strong>。R 是讀取、W 是寫入、X 是把內容當指令執行。</p>
+
+<nav class="continue"><a href="10-uart.html">接著讀第 10 章　UART 與終端機 →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">為什麼有頁表還需要 PMP</a></h2>
 <p>S 模式可以管理頁表。若它把某個 VA 指到 OpenSBI 的程式區，單靠 S 自己設定的頁表不能保證韌體仍受保護。Physical Memory Protection 由 M 模式配置，對實體存取再做一次檢查。此平台只在 Firmware 模式啟用這組硬體。</p>
 <p>這版有 16 個條目、4-byte 粒度與 56 位實體地址。<code>pmpcfg0</code>（0x3a0）和 <code>pmpcfg2</code>（0x3a2）各存八個設定 byte。<code>pmpaddr0..15</code>（0x3b0–0x3bf）各保留 54 位。地址欄位一般以 4 bytes 為單位。</p>
@@ -107,6 +118,6 @@
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/pmp.cpp">src/cpu/pmp.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/pmp.hpp">include/wuwacp/cpu/pmp.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/mmu.cpp">src/memory/mmu.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/pmp.cpp">tests/pmp.cpp</a></div>
 <nav class="pager"><a href="08-sv39.html">← Sv39 三層頁表與缺頁</a><a href="10-uart.html">→ UART 與終端機</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#s1">為什麼有頁表還需要 PMP</a><a href="#s2">一個設定 byte 的讀法</a><a href="#s3">判斷順序與鎖定</a><a href="#s4">和 Sv39 的交會</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">查到位址之後，還要問誰？</a><b>深入閱讀</b><a href="#s1">為什麼有頁表還需要 PMP</a><a href="#s2">一個設定 byte 的讀法</a><a href="#s3">判斷順序與鎖定</a><a href="#s4">和 Sv39 的交會</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

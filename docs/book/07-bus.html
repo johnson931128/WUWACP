@@ -32,7 +32,38 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 07　 /　 特權與記憶體</div><h1>實體匯流排、RAM 與 ROM</h1><p class="lead">同一條 load，如何決定讀的是 RAM、唯讀 Flash 或有副作用的裝置？用位址區間和存取寬度推導路由。</p>
+<div class="label">CHAPTER 07　 /　 特權與記憶體</div><h1>實體匯流排、RAM 與 ROM</h1><p class="lead">CPU 只說「我要寫到這個號碼」，誰決定這筆資料該進記憶體還是送往螢幕？</p>
+<h2 id="intro1"><a href="#intro1">跟著兩筆寫入找收件人</a></h2>
+<p>假設位址已經換算完成，CPU 要把 65 寫出去。你可以先把匯流排想成一張分配表。機器啟動時，每個硬體先登記自己負責哪一段號碼。當 CPU 提出要求，匯流排就去查表，找到負責的硬體，再把資料和位置交給它。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>CPU 交來的位址</th>
+<th>查到的硬體</th>
+<th>交給硬體的位置</th>
+<th>寫入一個 65 之後</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>0x80000008</code></td>
+<td>記憶體 RAM</td>
+<td>第 8 格，從 0 起算</td>
+<td>那一格保存 65，日後可以讀出</td>
+</tr>
+<tr>
+<td><code>0x10000000</code></td>
+<td>序列埠 UART</td>
+<td>第 0 格</td>
+<td>在一般傳送模式下，終端機顯示 A</td>
+</tr>
+</tbody>
+</table></div>
+<p>看第一列。整段記憶體從 <code>0x80000000</code> 開始，收到的號碼比它多 8。因此交給 RAM 的位置是 8。這個相對於起點的距離叫<strong>偏移量</strong>。裝置只需要懂自己的編號，整台電腦的地址分配交給匯流排管理。</p>
+<p>第二列的「第 0 格」有特別用途，寫入會送出一個字元，讀取則可能拿走一個剛收到的字元。同樣使用 CPU 的讀寫指令，卻讓裝置執行動作，這種接法稱為<strong>記憶體映射輸入輸出</strong>，簡寫 MMIO。</p>
+<p>還要告訴匯流排一次要幾格。假設某個區域只剩最後兩格，一次寫四格就會超出去。即使隔壁剛好也有裝置，本機也會拒絕整筆交易。在下方算例試試看，把位址設成 <code>0x87ffffff</code>，模式選 Firmware，將寬度從 1 改到 2，觀察哪個條件先失敗。</p>
+
+<nav class="continue"><a href="08-sv39.html">接著讀第 8 章　Sv39 三層頁表與缺頁 →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">一筆要求需要四種資訊</a></h2>
 <p>一筆交易包含目標地址、類型、寬度，以及寫入時的值。MemoryInterface 提供 u8、u16、u32、u64 的讀寫方法。Fetch 與 Load 都是讀，但裝置可以只接受普通資料讀取。AMO 的讀取部分用 Store 類型檢查。傳回的 MemoryError 由 CPU 按原事件轉成例外。</p>
 <p><code>PhysicalBus</code> 使用區域表。每個區域存 base、size 和端點參照。登記時拒絕零長度、位址回繞與重疊。令 A 是交易起點，W 是寬度。先比較 <code>A &gt;= base</code>、<code>W &lt;= size</code>，再檢查 <code>A - base &lt;= size - W</code>。這種寫法避免先計算 A+W 造成 64 位溢位。</p>
@@ -129,6 +160,6 @@ template&lt;class T&gt;</code></pre></div>
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/memory/memory_interface.hpp">include/wuwacp/memory/memory_interface.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/physical_bus.cpp">src/memory/physical_bus.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/ram.cpp">src/memory/ram.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/rom.cpp">src/memory/rom.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/bus.cpp">tests/bus.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/ram.cpp">tests/ram.cpp</a></div>
 <nav class="pager"><a href="06-trap.html">← 例外、中斷與返回</a><a href="08-sv39.html">→ Sv39 三層頁表與缺頁</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#s1">一筆要求需要四種資訊</a><a href="#s2">本版地址表</a><a href="#s3">位元組如何組回數值</a><a href="#s4">端點與除錯器</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">跟著兩筆寫入找收件人</a><b>深入閱讀</b><a href="#s1">一筆要求需要四種資訊</a><a href="#s2">本版地址表</a><a href="#s3">位元組如何組回數值</a><a href="#s4">端點與除錯器</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

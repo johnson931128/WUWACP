@@ -32,7 +32,50 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 11　 /　 裝置與資料傳輸</div><h1>虛擬時間、CLINT 與 WFI</h1><p class="lead">從 10 MHz 的時間基準算出下一個期限，對照 Direct 與 Firmware 兩條中斷路徑，理解等待與搶占的差別。</p>
+<div class="label">CHAPTER 11　 /　 裝置與資料傳輸</div><h1>虛擬時間、CLINT 與 WFI</h1><p class="lead">程式明明停下來等輸入，為什麼鬧鐘還叫得醒它？跟著倒數三格的小實驗，看時鐘和 CPU 怎麼分工。</p>
+<h2 id="intro1"><a href="#intro1">暫停執行，誰繼續看時間？</a></h2>
+<p>假設你寫了一個小程式，每隔一段時間就要檢查一次工作。一直重複讀時鐘很浪費。處理器有一條叫 WFI 的指令，全名是 Wait For Interrupt，意思是「等中斷來再繼續」。它讓這台虛擬 CPU 暫時不取下一條指令。負責推進時間的 <code>Machine</code> 還在運作。</p>
+<p>先用最小的例子。<code>mtime</code> 是不斷增加的時鐘讀數。<code>mtimecmp</code> 是預先寫好的響鈴時間。假設讀數已經是 100，響鈴時間設成 103，CPU 正在等待，而且只開了這一種通知。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>下一次推進</th>
+<th>時鐘讀數</th>
+<th>已到 103？</th>
+<th>處理器會看到什麼</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>第一次</td>
+<td>101</td>
+<td>還沒</td>
+<td>繼續等</td>
+</tr>
+<tr>
+<td>第二次</td>
+<td>102</td>
+<td>還沒</td>
+<td>繼續等</td>
+</tr>
+<tr>
+<td>第三次</td>
+<td>103</td>
+<td>到期</td>
+<td>計時器請求出現，可以離開等待</td>
+</tr>
+<tr>
+<td>若沒有改期限</td>
+<td>104</td>
+<td>仍然到期</td>
+<td>請求仍在，並未自動消失</td>
+</tr>
+</tbody>
+</table></div>
+<p>比較條件是「大於或等於」。如果要在 110 再響一次，就要把期限改成 110。這也解釋了為何不能只把請求當成稍縱即逝的脈衝。</p>
+<p>在完整開機模式，負責這個時鐘的裝置叫 CLINT，管理靠近 CPU 的計時器與軟體中斷。它先通知韌體。韌體再讓核心看見自己的計時器通知，核心才決定要不要換工作。下文的 MTIP 是韌體這一層的「時間到了」，STIP 是核心這一層的「時間到了」。<strong>能醒來、能進入處理程式、真的換了工作</strong>，是三個不同的判斷。</p>
+
+<nav class="continue"><a href="12-plic.html">接著讀第 12 章　PLIC 外部中斷仲裁 →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">三個不同的時鐘問題</a></h2>
 <p>「電腦過了多久」、「CPU 做完多少指令」和「模擬器跑了幾秒」分別對應 Guest time、retired 和 Host 單調時鐘。本平台約定每個執行槽位前進一個 tick。定義時間基準 10,000,000 Hz，所以每 tick 表示 100 ns 的 Guest 時間。這是功能模型的計時規則，沒有模擬管線停頓或真的每 100 ns 喚醒 Host。</p>
 <p>假設讀到 <code>time=1,200,000</code>，想在 50 ms 後收到事件。需要 500,000 ticks，所以傳給 SBI TIME 的絕對期限是 1,700,000。若錯把 500,000 直接寫入比較值，期限早已過去。</p>
@@ -116,6 +159,6 @@ std::uint32_t Clint::read(std::uint32_t a) {
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/timer.cpp">src/devices/timer.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/clint.cpp">src/devices/clint.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/machine.cpp">src/machine.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/clint.cpp">tests/clint.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/timer.cpp">tests/timer.cpp</a></div>
 <nav class="pager"><a href="10-uart.html">← UART 與終端機</a><a href="12-plic.html">→ PLIC 外部中斷仲裁</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#s1">三個不同的時鐘問題</a><a href="#s2">相同服務，兩種實作</a><a href="#s3">CLINT 的三個暫存器</a><a href="#s4">WFI 何時繼續</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">暫停執行，誰繼續看時間？</a><b>深入閱讀</b><a href="#s1">三個不同的時鐘問題</a><a href="#s2">相同服務，兩種實作</a><a href="#s3">CLINT 的三個暫存器</a><a href="#s4">WFI 何時繼續</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

@@ -32,7 +32,44 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 14　 /　 裝置與資料傳輸</div><h1>Virtqueue、DMA 與磁碟完成</h1><p class="lead">在紙上組出一筆讀取第 7 號磁區的請求，算出描述符、檔案偏移與完成長度，再追蹤錯誤回報。</p>
+<div class="label">CHAPTER 14　 /　 裝置與資料傳輸</div><h1>Virtqueue、DMA 與磁碟完成</h1><p class="lead">從磁碟讀 512 個位元組，為什麼裝置回報寫了 513 個？先找出多出來的那一格，再看完整的搬運過程。</p>
+<h2 id="intro1"><a href="#intro1">一筆讀取要準備哪三樣東西？</a></h2>
+<p>假設要把磁碟第 7 區的內容讀進記憶體。想像你就是驅動程式。你已經知道資料大小是 512 個位元組，先找一塊空的 RAM 準備接收，稱為<strong>緩衝區</strong>。現在還要告訴裝置讀哪裡，並留地方讓它回覆成功或失敗。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>在 RAM 留下的東西</th>
+<th>誰填內容</th>
+<th>這次填什麼</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>一份 16 位元組的要求</td>
+<td>驅動程式</td>
+<td>請讀取第 7 區</td>
+</tr>
+<tr>
+<td>一塊 512 位元組的空間</td>
+<td>磁碟裝置</td>
+<td>讀出來的資料</td>
+</tr>
+<tr>
+<td>一格結果</td>
+<td>磁碟裝置</td>
+<td>成功寫 0，其他值代表錯誤或不支援</td>
+</tr>
+</tbody>
+</table></div>
+<p>裝置讀了第一份要求，寫了後兩塊。因此「裝置寫回多少」的答案是 512 + 1 = 513。多出來的一格告訴驅動這筆工作成不成功。它不屬於磁碟的檔案內容。</p>
+<p>這三塊記憶體可以相隔很遠。驅動替每一塊再寫一筆說明，記下起點、長度、裝置可不可以寫入，以及下一筆說明放在哪裡。這樣一筆說明叫<strong>描述符</strong>。一串說明只要交出第一筆的編號，裝置就能順著找到其餘兩筆。</p>
+
+<h2 id="intro2"><a href="#intro2">CPU 怎麼知道工作已經做完？</a></h2>
+<p>驅動把第一筆編號放進「待辦清單」，更新已交付的筆數，再寫一次通知暫存器。裝置檢查範圍後，依照說明直接把資料放進指定的 RAM。這種讓裝置直接存取記憶體的方式稱為 DMA。從虛擬 CPU 的角度看，它不用自己執行 512 次逐字元搬運。主機仍然要執行模擬器的檔案讀取和資料複製。</p>
+<p>裝置做完就把這次的編號與長度放進「完成清單」，更新完成筆數。兩張清單都只有固定格數，走到最後一格後繞回第一格接著用，所以叫「環」。描述符表加上兩個環，合起來就是一組 <strong>virtqueue</strong>，也就是雙方共用的工作佇列。</p>
+<p>有兩種方式知道可以收結果。開機時 WUWAOS 的載入程式會自己反覆讀完成筆數，等它改變。若驅動採用中斷，也可以等<a href="12-plic.html">第 12 章的 PLIC</a> 通知後再來查。無論何種方式，最後都要核對回來的是哪一筆、寫了多少、結果那一格是否為 0。</p>
+
+<nav class="continue"><a href="15-elf.html">接著讀第 15 章　從 ELF 到第一個字元 →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">三塊共享記憶體</a></h2>
 <p>驅動和裝置交換的是 Guest 實體地址。裝置先確認地址不低於 RAM base，減去基址後再以剩餘空間驗證長度。整個區間通過檢查，才取得限長的 byte span。這是 Guest DMA 與 Host 檔案系統之間的邊界。</p>
 <div class="scroll"><table>
@@ -149,6 +186,6 @@
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/virtio_block.cpp">src/devices/virtio_block.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/ram.cpp">src/memory/ram.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/block.cpp">tests/block.cpp</a></div>
 <nav class="pager"><a href="13-virtio.html">← VirtIO MMIO 與裝置協商</a><a href="15-elf.html">→ 從 ELF 到第一個字元</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#s1">三塊共享記憶體</a><a href="#s2">一次成功讀取</a><a href="#s3">環為什麼要有兩種索引</a><a href="#s4">寫入、同步與失敗語意</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">一筆讀取要準備哪三樣東西？</a><a href="#intro2">CPU 怎麼知道工作已經做完？</a><b>深入閱讀</b><a href="#s1">三塊共享記憶體</a><a href="#s2">一次成功讀取</a><a href="#s3">環為什麼要有兩種索引</a><a href="#s4">寫入、同步與失敗語意</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

@@ -1,6 +1,8 @@
 # WUWACP — Architecture Contract
 
-> **Status: full-system target.** The workbench already uses the implemented physical bus described below; the remaining WUWAOS platform is a design target unless marked otherwise.
+> **Status.** The workbench, direct boot and single-hart firmware boot are implemented.
+> See [firmware checks](FIRMWARE.md) for tested configurations and limits.
+> [初學者從這裡開始讀](https://johnson931128.github.io/WUWACP/book/01-machine.html)
 
 ## 1. Scope and guest platform
 
@@ -61,8 +63,8 @@ The workbench retains its own image limit (64 KiB reserved for stack), serial
 log and command protocol. It clears the log separately on reset.
 
 `step()` executes at most one instruction. `run(n)` returns the number retired
-in that call. A trap preserves the faulting PC and stops subsequent execution
-until reset. Privileged trap entry and virtual time are still planned.
+in that call. In bare mode a trap preserves the faulting PC and stops subsequent
+execution until reset. System modes use the trap and clock paths described below.
 
 `PhysicalBus` implements the hart's memory interface. Machine registers 1 MiB of RAM at
 `0x80000000` and the 256-byte UART window at `0x10000000`. The bus rejects empty, overlapping,

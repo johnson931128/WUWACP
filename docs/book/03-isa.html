@@ -32,7 +32,38 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 03　 /　 機器與指令</div><h1>整數、分支與壓縮編碼</h1><p class="lead">把 RISC-V 指令依資料流分類，辨認容易出錯的立即數、符號擴展、返回位址與載入寬度。</p>
+<div class="label">CHAPTER 03　 /　 機器與指令</div><h1>整數、分支與壓縮編碼</h1><p class="lead">同樣是 65，程式怎麼知道要把它加一、拿去比較，還是送到螢幕？跟著一個會印出 AB 的小迴圈讀指令。</p>
+<h2 id="intro1"><a href="#intro1">一個迴圈怎麼停下來？</a></h2>
+<p>把 A、B、0 依序放在記憶體中。這裡約定 0 表示字串結束。假設 <code>t1</code> 已指向第一格，<code>t0</code> 已存好第 1 章 UART 的傳送位址。下面整段可以貼進<a href="18-tools.html">第 18 章的工作臺</a>。第一次看，先從 <code>loop:</code> 往下讀。</p>
+<pre><code class="language-asm">.text
+.globl _start
+_start:
+    lui t0, 0x10000
+    lla t1, msg
+loop:
+    lbu t2, 0(t1)
+    beq t2, zero, done
+    sb t2, 0(t0)
+    addi t1, t1, 1
+    jal zero, loop
+done:
+    ebreak
+.data
+msg: .asciz &quot;AB&quot;
+</code></pre>
+<p>開頭的 <code>.text</code> 指出程式區，<code>.globl _start</code> 讓工具找到開頭。<code>lui</code> 將數字左移 12 位，得到 UART 的位址 <code>0x10000000</code>。<code>lla</code> 請組譯器準備好字串的位址。結尾的 <code>.data</code> 指出資料區，<code>msg</code> 是字串的位置，<code>.asciz</code> 會替 AB 在最後補一個 0。</p>
+<p><code>loop</code> 和 <code>done</code> 是替程式位置取的名字，叫標籤。組譯器會把這些名字換算成距離。<code>0(t1)</code> 是「取 t1 裡的位址，再加 0」。若寫成 <code>1(t1)</code>，就是看它旁邊那一格。</p>
+<ol>
+<li><code>lbu</code> 從記憶體讀一個位元組，放進 t2。第一次讀到 65。</li>
+<li><code>beq</code> 比較兩個值，相同就跳到 done。65 和 0 不相同，所以繼續往下。依條件選擇下一步叫「分支」。</li>
+<li><code>sb</code> 把 t2 最低的八個位元送給 UART。畫面出現 A。</li>
+<li><code>addi</code> 把 t1 加 1。改變的是<strong>要讀的位置</strong>，原來的 65 沒有變成 66。</li>
+<li><code>jal</code> 跳回 loop。通常它也會留下回來的位置，但這裡把返回位置寫給永遠為零的暫存器，表示用不到它。</li>
+</ol>
+<p>第二輪 t2 讀到 66，印出 B。第三輪讀到 0，這次分支成立，直接到 <code>ebreak</code>。在裸機模式，這條指令讓模擬器停在斷點，方便我們查看結果。總共讀了三次、只寫出兩次。若漏掉第四步，程式就會一直印 A。</p>
+<p>接下來的表格要回答另一個問題。CPU 看到的只有一串位元，它怎麼找出標籤代表的距離？表中 <code>31:20</code> 的意思是從編號 31 讀到編號 20，兩端都包含，共 12 位。</p>
+
+<nav class="continue"><a href="04-atomic.html">接著讀第 4 章　乘除、原子操作與保留狀態 →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">從編碼取得運算元</a></h2>
 <p>RISC-V 將常用暫存器欄位放在固定位置，但立即數分散在不同位元。以下以 32 位指令為例，符號位通常是 bit 31。連接位元後再做符號擴展。位移最低位補零表示以兩個位元組為一個刻度。</p>
 <div class="scroll"><table>
@@ -122,7 +153,7 @@
         }
 </code></pre></div>
 <h2 id="s4"><a href="#s4">資料寬度由指令指定</a></h2>
-<p>有效地址由 rs1 加立即數得到。LB、LH、LW 分別讀 1、2、4 bytes 後做符號擴展。LBU、LHU、LWU 補零。LD 讀完整 8 bytes。SB、SH、SW、SD 只取 rs2 低端對應寬度。例子中的位元組 <code>80</code> 經 LB 變成 <code>0xffffffffffffff80</code>，經 LBU 則是 <code>0x80</code>。</p>
+<p>有效地址由 rs1 加立即數得到。LB、LH、LW 分別讀 1、2、4 bytes 後做符號擴展。LBU、LHU、LWU 補零。LD 讀完整 8 bytes。SB、SH、SW、SD 只取 rs2 低端對應寬度。例子中的位元組 <code>0x80</code> 經 LB 變成 <code>0xffffffffffffff80</code>，經 LBU 則是 <code>0x80</code>。</p>
 
 <h2 id="s5"><a href="#s5">壓縮指令與虛擬指令</a></h2>
 <p>壓縮指令是真的兩個位元組。某些格式將 3 位暫存器欄位加 8，選用 x8–x15。<code>c.addi</code> 展開成來源等於目的的加法。<code>c.j</code> 使用 x0 作為 JAL 的目的。相對地，<code>li</code>、<code>ret</code>、<code>mv</code> 是組譯器寫法，可能展開成不同的指令。檢查 PC 時請看反組譯的實際長度。</p>
@@ -134,6 +165,6 @@
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/decoder.cpp">src/cpu/decoder.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/executor.cpp">src/cpu/executor.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/executor.hpp">include/wuwacp/cpu/executor.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/decoder_test.cpp">tests/decoder_test.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/cpu_execute_test.cpp">tests/cpu_execute_test.cpp</a></div>
 <nav class="pager"><a href="02-hart.html">← 一條指令的一生</a><a href="04-atomic.html">→ 乘除、原子操作與保留狀態</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#s1">從編碼取得運算元</a><a href="#s2">算術結果與解讀</a><a href="#s3">程式計數器可以怎麼變</a><a href="#s4">資料寬度由指令指定</a><a href="#s5">壓縮指令與虛擬指令</a><a href="#s6">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">一個迴圈怎麼停下來？</a><b>深入閱讀</b><a href="#s1">從編碼取得運算元</a><a href="#s2">算術結果與解讀</a><a href="#s3">程式計數器可以怎麼變</a><a href="#s4">資料寬度由指令指定</a><a href="#s5">壓縮指令與虛擬指令</a><a href="#s6">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

@@ -86,10 +86,10 @@ def url(num, home=False):
 
 
 def diagram(home):
-    nodes = [(2, 18, 48, "Hart", "RV64IMAC"), (8, 202, 48, "MMU", "Sv39 / PMP"),
-             (7, 386, 48, "RAM", "128 MiB"), (11, 18, 240, "CLINT", "Timer / IPI"),
-             (10, 202, 240, "UART", "IRQ 10"), (13, 386, 240, "VirtIO", "IRQ 1"),
-             (12, 202, 366, "PLIC", "SEIP")]
+    nodes = [(2, 18, 48, "Hart", "執行指令"), (8, 202, 48, "MMU", "換算位址"),
+             (7, 386, 48, "RAM", "存放程式資料"), (11, 18, 240, "CLINT", "計時與通知"),
+             (10, 202, 240, "UART", "收發文字"), (13, 386, 240, "VirtIO", "讀寫磁碟"),
+             (12, 202, 366, "PLIC", "選出中斷來源")]
     items = ""
     for n, x, y, label, sub in nodes:
         items += f'''<a href="{url(n, home)}" transform="translate({x} {y})">
@@ -100,10 +100,10 @@ def diagram(home):
 <rect width="550" height="462" fill="url(#grid)"/>
 <text x="22" y="28" class="sub" style="text-anchor:start">FIG. 01  /  FIRMWARE MODE</text>
 <path d="M164 83H202M275 118V166M459 118V166M91 208V240M275 208V240M459 208V240M368 208V342H323V366" stroke="#69dfbc"/>
-<a href="{url(7, home)}"><rect x="18" y="166" width="514" height="42" rx="6" style="fill:#8ce5c9"/><text x="275" y="194" style="fill:#102738">Physical Bus</text></a>
+<a href="{url(7, home)}"><rect x="18" y="166" width="514" height="42" rx="6" style="fill:#8ce5c9"/><text x="275" y="194" style="fill:#102738">匯流排　Bus</text></a>
 <path d="M275 310V366M459 310V401H348M202 401H7V83H18M91 275H7" stroke="#ffc184" stroke-dasharray="6 4"/>
-{items}<text x="104" y="346" class="sub" style="fill:#ffc184">↑ IRQ</text></svg>
-<figcaption>實線為存取路徑，虛線為中斷。點選節點閱讀各章。圖中省略 ROM、Flash 與 DMA 回程。</figcaption></figure>'''
+{items}<text x="104" y="346" class="sub" style="fill:#ffc184">↑ 中斷</text></svg>
+<figcaption>點選方塊看它怎麼運作。實線是處理器讀寫資料的路徑，虛線是裝置提醒處理器有事待辦的路徑。</figcaption></figure>'''
 
 
 def block(line):
@@ -163,9 +163,17 @@ def shell(n, content):
 def chapter(n):
     file, title, lead, files, body = CH[n]
     toc, html = "", ""
-    for i, section in enumerate(re.split(r"^## ", body, flags=re.M)[1:], 1):
+    intro, detail = body.split("\n@deeper\n")
+    sections = re.split(r"^## ", intro, flags=re.M)[1:]
+    # Keep existing links to the technical sections stable.
+    for i, section in enumerate(sections + re.split(r"^## ", detail, flags=re.M)[1:], 1):
         heading, rest = section.split("\n", 1)
-        anchor = f"s{i}"
+        anchor = f"intro{i}" if i <= len(sections) else f"s{i - len(sections)}"
+        if anchor == "s1":
+            next_read = (f'<a href="{url(n+1)}">接著讀第 {n+1} 章　{CH[n+1][1]} →</a>'
+                         if n+1 in CH else '<a href="../index.html#contents">回全書目錄 →</a>')
+            html += f'<nav class="continue">{next_read}<a href="#s1">深入本章規格 ↓</a></nav>\n'
+            toc += '<b>深入閱讀</b>'
         toc += f'<a href="#{anchor}">{heading}</a>'
         rendered = "".join(block(x.strip()) if x.startswith("@") else MD.render(x)
                            for x in re.split(r"(^@.*$)", rest, flags=re.M))
@@ -195,9 +203,14 @@ if __name__ == "__main__":
     write("index.html", shell(0, f'''<main class="home">
 <div class="hero"><section><div class="label">WUWACP　 /　 RV64 SYSTEM EMULATOR</div>
 <h1>RISC-V 全系統模擬器<br><em>架構與實作</em></h1>
-<p class="lead">從一條指令走到作業系統。沿著 C++20 原始碼，拆解單一 Hart 如何透過記憶體、匯流排與虛擬裝置，從磁碟啟動 WUWAOS。</p>
-<a class="start" href="{url(1, True)}">開始閱讀　→</a><a href="{url(19, True)}">磁碟開機實驗 ↗</a>
+<p class="lead">一個程式怎麼變成一台電腦？從螢幕上的第一個 A 開始，跟著資料走過處理器、記憶體和磁碟，直到 WUWAOS 開機。</p>
+<a class="start" href="{url(1, True)}">從零開始讀　→</a><a href="{url(17, True)}">先看怎麼開機 →</a>
 </section>{diagram(True)}</div>
+<section class="guide"><h2>第一次讀電腦架構？</h2>
+<p>不用先學程式設計。每章前半用例子說明，讀到「接著讀」就能前往下一章。想知道每個數字怎麼來，再往下讀規格和程式碼。</p>
+<a href="{url(2, True)}">CPU 怎麼算出 42？</a>
+<a href="{url(10, True)}">按鍵後，字跑去哪裡？</a>
+<a href="{url(19, True)}">怎麼自己開機試一次？</a></section>
 <div id="contents"><h2>全書目錄</h2><span>05 篇　 /　 {len(CH)} 章　 ·　 版本 {REV[:7]}</span></div>
 <div class="directory">{directory(0)}</div></main>'''))
     print(f"Generated {len(CH)} chapters, {len(INDEX)} searchable sections.")

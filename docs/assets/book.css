@@ -24,6 +24,14 @@ h1 {font-size:clamp(32px,3.2vw,44px);margin:13px 0 20px;letter-spacing:-.025em}
 em {color:var(--teal);font-style:normal}
 .lead {font-size:18px;color:var(--muted);line-height:1.9}
 .start {display:inline-block;background:var(--ink);padding:11px 22px;border-radius:7px;color:white;margin:12px 24px 0 0}
+.guide,.continue {background:#e8f3ed;border-radius:10px;padding:20px 24px;margin:0 0 28px}
+.guide h2 {font-size:21px;margin:0}
+.guide p {margin:6px 0}
+.guide a {display:inline-block;margin:5px 22px 0 0;font-weight:600}
+.continue {display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:16px;font-weight:600;margin-top:32px}
+.continue+h2 {margin-top:0;border-top:none}
+.toc b {display:block}
+@media print {.continue {display:none}}
 figure {background:#102538;color:#bccdd7;margin:30px auto;padding:10px 16px 18px;border-radius:14px;max-width:550px}
 .hero figure {width:44%;margin:0}
 figcaption {font-size:13px;line-height:1.6;text-align:center}
@@ -32,7 +40,7 @@ svg path {fill:none;stroke-width:2.4}
 svg a rect {stroke:#6e93a8;fill:#18394c}
 svg a:hover rect,svg a:focus rect {stroke:#ffbc78;stroke-width:3}
 svg text {fill:white;text-anchor:middle;font:bold 22px var(--mono)}
-svg .sub {font:16px var(--mono);fill:#aed7e1}
+svg .sub {font:17px system-ui,"Microsoft JhengHei",sans-serif;fill:#aed7e1}
 #contents {justify-content:space-between;border-bottom:2px solid var(--ink)}
 .directory section {display:grid;grid-template-columns:22% 1fr;border-bottom:1px solid var(--line);padding:18px 0}
 .directory h2 {grid-row:1 / span 6;font-size:20px}

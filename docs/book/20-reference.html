@@ -32,7 +32,43 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a aria-current="page" href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 20　 /　 操作與查考</div><h1>查表篇︱指令、CSR 與例外</h1><p class="lead">從組語助記符、CSR 編號或 Trap 原因反查原始碼。所有表格以本書固定的原始碼版本產生。</p>
+<div class="label">CHAPTER 20　 /　 操作與查考</div><h1>查表篇︱指令、CSR 與例外</h1><p class="lead">遇到看不懂的縮寫，先在這裡找它負責哪件事。要追程式碼時，再往下查數字和檔名。</p>
+<h2 id="intro1"><a href="#intro1">先用一句話把各章接起來</a></h2>
+<p>「程式要讀一個字，結果等了很久。」單看這句話，可能是指令還沒跑到、位址沒有對應到正確的裝置、裝置尚未收字，或通知已經到了卻沒有人處理。可以順著這四個問題往下追。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>我想問的是</th>
+<th>先找哪些詞</th>
+<th>回哪裡看實例</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>現在執行到哪裡？</td>
+<td>Hart 是執行指令的硬體，PC 指向下一步，暫存器保存手邊的數字</td>
+<td><a href="02-hart.html">看一次加法</a></td>
+</tr>
+<tr>
+<td>程式要讀哪裡？</td>
+<td>MMU 負責查表換算位址，Bus 依照換算結果把要求交給對應硬體</td>
+<td><a href="07-bus.html">跟著兩筆寫入走</a></td>
+</tr>
+<tr>
+<td>資料到了沒？</td>
+<td>UART 收字，FIFO 依抵達順序排隊，LSR 讓程式查看狀態</td>
+<td><a href="10-uart.html">送入 AB</a></td>
+</tr>
+<tr>
+<td>誰收到通知？</td>
+<td>PLIC 在多個裝置中挑出一個，CPU 透過 Trap 切到核心安排好的處理程式</td>
+<td><a href="12-plic.html">鍵盤和磁碟同時要求服務</a></td>
+</tr>
+</tbody>
+</table></div>
+<p>讀規格時還有一個小技巧。遇到像 <code>0x10000005</code> 的長數字，先問「它是位址、資料、指令，還是一組開關？」同一串位元可以有不同意義。找到它被誰拿去做什麼，通常比先換算成十進位有用。</p>
+
+<nav class="continue"><a href="../index.html#contents">回全書目錄 →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">如何查閱</a></h2>
 <p>本書以 WUWACP 單 Hart 的實作為準。核對架構定義時，請查 <a href="https://docs.riscv.org/reference/isa/index.html">RISC-V ISA</a>、<a href="https://docs.riscv.org/reference/plic/index.html">PLIC</a>、<a href="https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html">VirtIO 1.2</a> 以及 <a href="https://github.com/riscv-non-isa/riscv-sbi-doc">SBI</a>。規格允許的選項可能超過本平台。要確認一個行為，請同時檢查解碼條件、執行函式與相關測試。</p>
 
@@ -242,6 +278,6 @@
 <div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/csr.hpp">include/wuwacp/cpu/csr.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/decoder.hpp">include/wuwacp/cpu/decoder.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/exception.hpp">include/wuwacp/cpu/exception.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/executor.hpp">include/wuwacp/cpu/executor.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/hart.hpp">include/wuwacp/cpu/hart.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/pmp.hpp">include/wuwacp/cpu/pmp.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/device_tree.hpp">include/wuwacp/device_tree.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/devices/clint.hpp">include/wuwacp/devices/clint.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/devices/mmio.hpp">include/wuwacp/devices/mmio.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/devices/plic.hpp">include/wuwacp/devices/plic.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/devices/timer.hpp">include/wuwacp/devices/timer.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/devices/uart.hpp">include/wuwacp/devices/uart.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/devices/virtio_block.hpp">include/wuwacp/devices/virtio_block.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/direct_boot.hpp">include/wuwacp/direct_boot.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/elf_loader.hpp">include/wuwacp/elf_loader.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/machine.hpp">include/wuwacp/machine.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/memory/memory_interface.hpp">include/wuwacp/memory/memory_interface.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/memory/mmu.hpp">include/wuwacp/memory/mmu.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/memory/physical_bus.hpp">include/wuwacp/memory/physical_bus.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/memory/ram.hpp">include/wuwacp/memory/ram.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/memory/rom.hpp">include/wuwacp/memory/rom.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/csr.cpp">src/cpu/csr.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/decoder.cpp">src/cpu/decoder.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/executor.cpp">src/cpu/executor.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/hart.cpp">src/cpu/hart.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/pmp.cpp">src/cpu/pmp.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/trap.cpp">src/cpu/trap.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/device_tree.cpp">src/device_tree.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/clint.cpp">src/devices/clint.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/plic.cpp">src/devices/plic.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/timer.cpp">src/devices/timer.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/uart.cpp">src/devices/uart.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/virtio_block.cpp">src/devices/virtio_block.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/direct_boot.cpp">src/direct_boot.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/elf_loader.cpp">src/elf_loader.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/machine.cpp">src/machine.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/main.cpp">src/main.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/mmu.cpp">src/memory/mmu.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/physical_bus.cpp">src/memory/physical_bus.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/ram.cpp">src/memory/ram.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/memory/rom.cpp">src/memory/rom.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/workbench/main.cpp">src/workbench/main.cpp</a></div>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/decoder.cpp">src/cpu/decoder.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/executor.cpp">src/cpu/executor.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/csr.hpp">include/wuwacp/cpu/csr.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/exception.hpp">include/wuwacp/cpu/exception.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/docs/ARCHITECTURE.md">docs/ARCHITECTURE.md</a></div>
 <nav class="pager"><a href="19-lab.html">← 實驗室︱驗證磁碟開機</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#s1">如何查閱</a><a href="#s2">指令索引</a><a href="#s3">CSR 編號</a><a href="#s4">同步例外</a><a href="#s5">常用術語</a><a href="#s6">實作檔案地圖</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">先用一句話把各章接起來</a><b>深入閱讀</b><a href="#s1">如何查閱</a><a href="#s2">指令索引</a><a href="#s3">CSR 編號</a><a href="#s4">同步例外</a><a href="#s5">常用術語</a><a href="#s6">實作檔案地圖</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

@@ -32,7 +32,40 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 06　 /　 特權與記憶體</div><h1>例外、中斷與返回</h1><p class="lead">從一次 U-mode ECALL 走到 SRET，再比較計時器的向量入口。學會讀取原因碼，找出誰該調整返回 PC。</p>
+<div class="label">CHAPTER 06　 /　 特權與記憶體</div><h1>例外、中斷與返回</h1><p class="lead">程式跑到一半，怎麼讓核心先處理一件事，再準確地回來？先分清呼叫服務、中途被打斷和指令出錯。</p>
+<h2 id="intro1"><a href="#intro1">回來時，該不該重做剛才那一步？</a></h2>
+<p>你在普通程式裡要求讀檔案，程式需要請核心去操作磁碟。它把請求資料準備好，執行一條 <code>ecall</code>，意思是「請執行環境接手」。CPU 只能看見有人提出請求。是哪個檔案、能否讀取、要回什麼結果，仍要由核心的程式判斷。</p>
+<p>CPU 暫停原本的指令流程，記下原因和位置，改從事先設定好的入口繼續執行。這整個交接動作通稱 <strong>Trap</strong>。入口就是一個存放處理程式的位址。下面三種情形都可能走這條路，但回來時有個關鍵差別。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>發生什麼事</th>
+<th>交接時記下哪裡</th>
+<th>處理完通常去哪裡</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>程式主動執行 ecall</td>
+<td>ecall 自己的位置</td>
+<td>核心完成服務後，把返回位置移到下一條，避免再請求一次</td>
+</tr>
+<tr>
+<td>讀取資料時找不到對應的記憶體頁</td>
+<td>那條讀取指令的位置</td>
+<td>若核心能補好對應關係，就回到原處再讀一次</td>
+</tr>
+<tr>
+<td>兩條指令之間收到計時器通知</td>
+<td>原本下一條要執行的位置</td>
+<td>等原工作恢復時，從還沒做的那一步開始</td>
+</tr>
+</tbody>
+</table></div>
+<p>前兩種是執行特定指令才發生的「例外」。第三種是從外部到來的「中斷」。當上層把某一類事件交給核心處理，這叫<strong>委派</strong>。</p>
+<p>假設這次交給核心，讀紀錄時先找三個名字。<code>sepc</code> 回答「在哪裡停下」，<code>scause</code> 回答「為什麼停下」，<code>stval</code> 提供額外線索，例如讀不到的那個資料位址。讀檔案的程式本身放在哪裡，跟它想讀哪裡，往往差很多。接下來的手算會把這三個格子填上實際數字。</p>
+
+<nav class="continue"><a href="07-bus.html">接著讀第 7 章　實體匯流排、RAM 與 ROM →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">兩條路匯入相同入口</a></h2>
 <p>同步例外是目前指令造成的事件，例如非法編碼。非同步中斷由裝置或軟體設為待處理，Machine 在下一次取指前評估。以 64 位 cause 表示時，bit 63 是中斷標誌，剩下的位元表示事件編號。同步的 5 是讀取存取錯誤，中斷的 5 是監督者計時器，不能只印低位。</p>
 <ol class="flow"><li>判斷事件</li><li>委派至 M 或 S</li><li>儲存 EPC、cause、tval</li><li>更新狀態並跳到向量</li><li>軟體處理後 xRET</li></ol>
@@ -178,6 +211,6 @@
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/trap.cpp">src/cpu/trap.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/exception.hpp">include/wuwacp/cpu/exception.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/hart.cpp">src/cpu/hart.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/machine.cpp">src/machine.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/privilege.cpp">tests/privilege.cpp</a></div>
 <nav class="pager"><a href="05-csr.html">← 特權模式與 CSR</a><a href="07-bus.html">→ 實體匯流排、RAM 與 ROM</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#s1">兩條路匯入相同入口</a><a href="#s2">選擇目標與入口</a><a href="#s3">手算 U → S → U</a><a href="#s4">原因碼速查</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">回來時，該不該重做剛才那一步？</a><b>深入閱讀</b><a href="#s1">兩條路匯入相同入口</a><a href="#s2">選擇目標與入口</a><a href="#s3">手算 U → S → U</a><a href="#s4">原因碼速查</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

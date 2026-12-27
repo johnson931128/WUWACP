@@ -1,6 +1,21 @@
 查表篇︱指令、CSR 與例外
-從組語助記符、CSR 編號或 Trap 原因反查原始碼。所有表格以本書固定的原始碼版本產生。
+遇到看不懂的縮寫，先在這裡找它負責哪件事。要追程式碼時，再往下查數字和檔名。
 src/cpu/decoder.cpp src/cpu/executor.cpp include/wuwacp/cpu/csr.hpp include/wuwacp/cpu/exception.hpp docs/ARCHITECTURE.md
+## 先用一句話把各章接起來
+
+「程式要讀一個字，結果等了很久。」單看這句話，可能是指令還沒跑到、位址沒有對應到正確的裝置、裝置尚未收字，或通知已經到了卻沒有人處理。可以順著這四個問題往下追。
+
+|我想問的是|先找哪些詞|回哪裡看實例|
+|---|---|---|
+|現在執行到哪裡？|Hart 是執行指令的硬體，PC 指向下一步，暫存器保存手邊的數字|[看一次加法](02-hart.html)|
+|程式要讀哪裡？|MMU 負責查表換算位址，Bus 依照換算結果把要求交給對應硬體|[跟著兩筆寫入走](07-bus.html)|
+|資料到了沒？|UART 收字，FIFO 依抵達順序排隊，LSR 讓程式查看狀態|[送入 AB](10-uart.html)|
+|誰收到通知？|PLIC 在多個裝置中挑出一個，CPU 透過 Trap 切到核心安排好的處理程式|[鍵盤和磁碟同時要求服務](12-plic.html)|
+
+讀規格時還有一個小技巧。遇到像 `0x10000005` 的長數字，先問「它是位址、資料、指令，還是一組開關？」同一串位元可以有不同意義。找到它被誰拿去做什麼，通常比先換算成十進位有用。
+
+@deeper
+
 ## 如何查閱
 
 本書以 WUWACP 單 Hart 的實作為準。核對架構定義時，請查 [RISC-V ISA](https://docs.riscv.org/reference/isa/index.html)、[PLIC](https://docs.riscv.org/reference/plic/index.html)、[VirtIO 1.2](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html) 以及 [SBI](https://github.com/riscv-non-isa/riscv-sbi-doc)。規格允許的選項可能超過本平台。要確認一個行為，請同時檢查解碼條件、執行函式與相關測試。

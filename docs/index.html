@@ -13,52 +13,57 @@
 <main class="home">
 <div class="hero"><section><div class="label">WUWACP　 /　 RV64 SYSTEM EMULATOR</div>
 <h1>RISC-V 全系統模擬器<br><em>架構與實作</em></h1>
-<p class="lead">從一條指令走到作業系統。沿著 C++20 原始碼，拆解單一 Hart 如何透過記憶體、匯流排與虛擬裝置，從磁碟啟動 WUWAOS。</p>
-<a class="start" href="book/01-machine.html">開始閱讀　→</a><a href="book/19-lab.html">磁碟開機實驗 ↗</a>
+<p class="lead">一個程式怎麼變成一台電腦？從螢幕上的第一個 A 開始，跟著資料走過處理器、記憶體和磁碟，直到 WUWAOS 開機。</p>
+<a class="start" href="book/01-machine.html">從零開始讀　→</a><a href="book/17-firmware.html">先看怎麼開機 →</a>
 </section><figure><svg viewBox="0 0 550 462" aria-label="Firmware 模式硬體接線，點選方塊閱讀對應章節">
 <defs><pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#375062"/></pattern></defs>
 <rect width="550" height="462" fill="url(#grid)"/>
 <text x="22" y="28" class="sub" style="text-anchor:start">FIG. 01  /  FIRMWARE MODE</text>
 <path d="M164 83H202M275 118V166M459 118V166M91 208V240M275 208V240M459 208V240M368 208V342H323V366" stroke="#69dfbc"/>
-<a href="book/07-bus.html"><rect x="18" y="166" width="514" height="42" rx="6" style="fill:#8ce5c9"/><text x="275" y="194" style="fill:#102738">Physical Bus</text></a>
+<a href="book/07-bus.html"><rect x="18" y="166" width="514" height="42" rx="6" style="fill:#8ce5c9"/><text x="275" y="194" style="fill:#102738">匯流排　Bus</text></a>
 <path d="M275 310V366M459 310V401H348M202 401H7V83H18M91 275H7" stroke="#ffc184" stroke-dasharray="6 4"/>
 <a href="book/02-hart.html" transform="translate(18 48)">
 <rect width="146" height="70" rx="7"/><text x="73" y="30">Hart</text>
-<text x="73" y="53" class="sub">RV64IMAC</text></a><a href="book/08-sv39.html" transform="translate(202 48)">
+<text x="73" y="53" class="sub">執行指令</text></a><a href="book/08-sv39.html" transform="translate(202 48)">
 <rect width="146" height="70" rx="7"/><text x="73" y="30">MMU</text>
-<text x="73" y="53" class="sub">Sv39 / PMP</text></a><a href="book/07-bus.html" transform="translate(386 48)">
+<text x="73" y="53" class="sub">換算位址</text></a><a href="book/07-bus.html" transform="translate(386 48)">
 <rect width="146" height="70" rx="7"/><text x="73" y="30">RAM</text>
-<text x="73" y="53" class="sub">128 MiB</text></a><a href="book/11-clock.html" transform="translate(18 240)">
+<text x="73" y="53" class="sub">存放程式資料</text></a><a href="book/11-clock.html" transform="translate(18 240)">
 <rect width="146" height="70" rx="7"/><text x="73" y="30">CLINT</text>
-<text x="73" y="53" class="sub">Timer / IPI</text></a><a href="book/10-uart.html" transform="translate(202 240)">
+<text x="73" y="53" class="sub">計時與通知</text></a><a href="book/10-uart.html" transform="translate(202 240)">
 <rect width="146" height="70" rx="7"/><text x="73" y="30">UART</text>
-<text x="73" y="53" class="sub">IRQ 10</text></a><a href="book/13-virtio.html" transform="translate(386 240)">
+<text x="73" y="53" class="sub">收發文字</text></a><a href="book/13-virtio.html" transform="translate(386 240)">
 <rect width="146" height="70" rx="7"/><text x="73" y="30">VirtIO</text>
-<text x="73" y="53" class="sub">IRQ 1</text></a><a href="book/12-plic.html" transform="translate(202 366)">
+<text x="73" y="53" class="sub">讀寫磁碟</text></a><a href="book/12-plic.html" transform="translate(202 366)">
 <rect width="146" height="70" rx="7"/><text x="73" y="30">PLIC</text>
-<text x="73" y="53" class="sub">SEIP</text></a><text x="104" y="346" class="sub" style="fill:#ffc184">↑ IRQ</text></svg>
-<figcaption>實線為存取路徑，虛線為中斷。點選節點閱讀各章。圖中省略 ROM、Flash 與 DMA 回程。</figcaption></figure></div>
+<text x="73" y="53" class="sub">選出中斷來源</text></a><text x="104" y="346" class="sub" style="fill:#ffc184">↑ 中斷</text></svg>
+<figcaption>點選方塊看它怎麼運作。實線是處理器讀寫資料的路徑，虛線是裝置提醒處理器有事待辦的路徑。</figcaption></figure></div>
+<section class="guide"><h2>第一次讀電腦架構？</h2>
+<p>不用先學程式設計。每章前半用例子說明，讀到「接著讀」就能前往下一章。想知道每個數字怎麼來，再往下讀規格和程式碼。</p>
+<a href="book/02-hart.html">CPU 怎麼算出 42？</a>
+<a href="book/10-uart.html">按鍵後，字跑去哪裡？</a>
+<a href="book/19-lab.html">怎麼自己開機試一次？</a></section>
 <div id="contents"><h2>全書目錄</h2><span>05 篇　 /　 20 章　 ·　 版本 57f5cf6</span></div>
-<div class="directory"><section><h2>機器與指令</h2><a href="book/01-machine.html"><b>01</b><span>從一台電腦看懂 Machine<small>當你按下 Enter，哪段程式在等資料？從模擬器的邊界、物件生命週期與執行預算，建立全書共用的模型。</small></span></a>
-<a href="book/02-hart.html"><b>02</b><span>一條指令的一生<small>從 PC 指向的兩個位元組開始，逐步追蹤取指、解碼、執行與例外。用實際機器碼驗算暫存器變化。</small></span></a>
-<a href="book/03-isa.html"><b>03</b><span>整數、分支與壓縮編碼<small>把 RISC-V 指令依資料流分類，辨認容易出錯的立即數、符號擴展、返回位址與載入寬度。</small></span></a>
-<a href="book/04-atomic.html"><b>04</b><span>乘除、原子操作與保留狀態<small>看清超出 64 位的結果、除以零的規定，以及 Guest 如何在單 Hart 模型上實作同步原語。</small></span></a>
-</section><section><h2>特權與記憶體</h2><a href="book/05-csr.html"><b>05</b><span>特權模式與 CSR<small>用一次被拒絕的 CSR 存取，了解 M、S、U 的權限邊界，以及同一份硬體狀態為什麼有不同觀察視窗。</small></span></a>
-<a href="book/06-trap.html"><b>06</b><span>例外、中斷與返回<small>從一次 U-mode ECALL 走到 SRET，再比較計時器的向量入口。學會讀取原因碼，找出誰該調整返回 PC。</small></span></a>
-<a href="book/07-bus.html"><b>07</b><span>實體匯流排、RAM 與 ROM<small>同一條 load，如何決定讀的是 RAM、唯讀 Flash 或有副作用的裝置？用位址區間和存取寬度推導路由。</small></span></a>
-<a href="book/08-sv39.html"><b>08</b><span>Sv39 三層頁表與缺頁<small>從一個 64 位虛擬位址找出三個索引，算出每一次實體讀取的位置，再檢查權限與回寫副作用。</small></span></a>
-<a href="book/09-pmp.html"><b>09</b><span>PMP 與實體記憶體保護<small>了解韌體怎麼保護自身、哪些 CSR 決定地址範圍，以及跨越保護邊界時由哪一條規則作主。</small></span></a>
-</section><section><h2>裝置與資料傳輸</h2><a href="book/10-uart.html"><b>10</b><span>UART 與終端機<small>從字元 A 的完整來回路徑，理解輪詢、接收佇列、中斷與具有副作用的讀取。</small></span></a>
-<a href="book/11-clock.html"><b>11</b><span>虛擬時間、CLINT 與 WFI<small>從 10 MHz 的時間基準算出下一個期限，對照 Direct 與 Firmware 兩條中斷路徑，理解等待與搶占的差別。</small></span></a>
-<a href="book/12-plic.html"><b>12</b><span>PLIC 外部中斷仲裁<small>UART 與磁碟共用一條監督者外部中斷通知。用兩個競爭來源說明優先序、門檻、領取與完成。</small></span></a>
-<a href="book/13-virtio.html"><b>13</b><span>VirtIO MMIO 與裝置協商<small>先從軟體如何找到磁碟開始，逐一設定功能位元、佇列大小和三塊共享記憶體，直到驅動能送出第一筆要求。</small></span></a>
-<a href="book/14-dma.html"><b>14</b><span>Virtqueue、DMA 與磁碟完成<small>在紙上組出一筆讀取第 7 號磁區的請求，算出描述符、檔案偏移與完成長度，再追蹤錯誤回報。</small></span></a>
-</section><section><h2>載入與開機</h2><a href="book/15-elf.html"><b>15</b><span>從 ELF 到第一個字元<small>跟著 hello.elf 的兩段資料進入 RAM。從入口地址、零初始化和第一筆 UART 寫入，觀察載入器與 CPU 的分工。</small></span></a>
-<a href="book/16-direct.html"><b>16</b><span>裝置樹與 Direct Boot<small>核心如何得知可用記憶體、計時頻率與中斷接線？拆開 a1 指向的二進位資料，再跟一次設定期限的 SBI 呼叫。</small></span></a>
-<a href="book/17-firmware.html"><b>17</b><span>從 Reset ROM 到 WUWAOS<small>沿著 PC 的四次交接，追蹤 OpenSBI、唯讀 Flash 和磁碟之間的關係，找出誰真正讀取了核心。</small></span></a>
-</section><section><h2>操作與查考</h2><a href="book/18-tools.html"><b>18</b><span>命令列與組語工作臺<small>從一行組語到可觀察的機器快照。選擇合適的前端，理解輸入時機、執行上限與停止原因。</small></span></a>
-<a href="book/19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機<small>建立可丟棄的測試磁碟，設計正反兩組實驗。用最後一個可觀察的事件，縮小下一步要檢查的範圍。</small></span></a>
-<a href="book/20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外<small>從組語助記符、CSR 編號或 Trap 原因反查原始碼。所有表格以本書固定的原始碼版本產生。</small></span></a>
+<div class="directory"><section><h2>機器與指令</h2><a href="book/01-machine.html"><b>01</b><span>從一台電腦看懂 Machine<small>在 Windows 裡開一個程式，為什麼裡面又能跑一個作業系統？從印出一個 A 開始，看看這台電腦到底藏在哪裡。</small></span></a>
+<a href="book/02-hart.html"><b>02</b><span>一條指令的一生<small>假設你想把 42 記下來。處理器從哪裡讀到這個要求？做完後，哪兩個地方會改變？</small></span></a>
+<a href="book/03-isa.html"><b>03</b><span>整數、分支與壓縮編碼<small>同樣是 65，程式怎麼知道要把它加一、拿去比較，還是送到螢幕？跟著一個會印出 AB 的小迴圈讀指令。</small></span></a>
+<a href="book/04-atomic.html"><b>04</b><span>乘除、原子操作與保留狀態<small>兩個工作各替計數器加一，為什麼最後可能只增加一？先讓錯誤發生一次，再看處理器提供了哪些辦法。</small></span></a>
+</section><section><h2>特權與記憶體</h2><a href="book/05-csr.html"><b>05</b><span>特權模式與 CSR<small>一般程式可以做加法，為什麼不能隨意關掉計時器？看看同一顆 CPU 怎麼分辨誰有權改設定。</small></span></a>
+<a href="book/06-trap.html"><b>06</b><span>例外、中斷與返回<small>程式跑到一半，怎麼讓核心先處理一件事，再準確地回來？先分清呼叫服務、中途被打斷和指令出錯。</small></span></a>
+<a href="book/07-bus.html"><b>07</b><span>實體匯流排、RAM 與 ROM<small>CPU 只說「我要寫到這個號碼」，誰決定這筆資料該進記憶體還是送往螢幕？</small></span></a>
+<a href="book/08-sv39.html"><b>08</b><span>Sv39 三層頁表與缺頁<small>兩個程式都要讀第 3 頁，怎麼拿到各自的資料？先用一張很小的對照表理解地址翻譯，再算真實機器的三層表。</small></span></a>
+<a href="book/09-pmp.html"><b>09</b><span>PMP 與實體記憶體保護<small>如果核心可以自己改頁表，誰來保護開機韌體使用的記憶體？用一筆被拒絕的寫入看懂第二層檢查。</small></span></a>
+</section><section><h2>裝置與資料傳輸</h2><a href="book/10-uart.html"><b>10</b><span>UART 與終端機<small>鍵盤連按 A、B，程式怎麼先讀到 A？為什麼看過一次「有資料」，再看一次仍然有？</small></span></a>
+<a href="book/11-clock.html"><b>11</b><span>虛擬時間、CLINT 與 WFI<small>程式明明停下來等輸入，為什麼鬧鐘還叫得醒它？跟著倒數三格的小實驗，看時鐘和 CPU 怎麼分工。</small></span></a>
+<a href="book/12-plic.html"><b>12</b><span>PLIC 外部中斷仲裁<small>鍵盤有新字，磁碟也剛讀完。兩個裝置同時要求注意，CPU 怎麼知道先處理誰？</small></span></a>
+<a href="book/13-virtio.html"><b>13</b><span>VirtIO MMIO 與裝置協商<small>虛擬硬碟在主機上只是一份檔案。開機程式不知道檔案放在哪個資料夾，它怎麼跟這顆硬碟說話？</small></span></a>
+<a href="book/14-dma.html"><b>14</b><span>Virtqueue、DMA 與磁碟完成<small>從磁碟讀 512 個位元組，為什麼裝置回報寫了 513 個？先找出多出來的那一格，再看完整的搬運過程。</small></span></a>
+</section><section><h2>載入與開機</h2><a href="book/15-elf.html"><b>15</b><span>從 ELF 到第一個字元<small>下載一個程式檔後，為什麼不能把第一個位元組直接交給 CPU？從一個故意把第一條指令藏在後面的例子看起。</small></span></a>
+<a href="book/16-direct.html"><b>16</b><span>裝置樹與 Direct Boot<small>核心剛開始執行，怎麼知道電腦有多少記憶體、鍵盤資料去哪裡拿？先看開機時交給它的那份清單。</small></span></a>
+<a href="book/17-firmware.html"><b>17</b><span>從 Reset ROM 到 WUWAOS<small>你按下 Enter 啟動 WUWACP，直到畫面出現 wuwaos/>，中間有哪些程式先後接手？這一章可以直接從這裡讀起。</small></span></a>
+</section><section><h2>操作與查考</h2><a href="book/18-tools.html"><b>18</b><span>命令列與組語工作臺<small>想看一條加法怎麼跑，或想進入 WUWAOS 打指令，該開哪個程式？先試一個不需要準備磁碟的操作。</small></span></a>
+<a href="book/19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機<small>想親眼看到 WUWAOS 開機，怎樣才知道自己做到哪一步？先認得畫面，再做一次成功和一次刻意失敗的實驗。</small></span></a>
+<a href="book/20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外<small>遇到看不懂的縮寫，先在這裡找它負責哪件事。要追程式碼時，再往下查數字和檔名。</small></span></a>
 </section></div></main>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

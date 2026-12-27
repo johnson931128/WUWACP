@@ -32,7 +32,62 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 10　 /　 裝置與資料傳輸</div><h1>UART 與終端機</h1><p class="lead">從字元 A 的完整來回路徑，理解輪詢、接收佇列、中斷與具有副作用的讀取。</p>
+<div class="label">CHAPTER 10　 /　 裝置與資料傳輸</div><h1>UART 與終端機</h1><p class="lead">鍵盤連按 A、B，程式怎麼先讀到 A？為什麼看過一次「有資料」，再看一次仍然有？</p>
+<h2 id="intro1"><a href="#intro1">把鍵盤到螢幕的路拆成兩半</a></h2>
+<p>先用工作臺的回送範例，這樣不必猜是哪一層幫你顯示打過的字。所謂<strong>回送</strong>，是程式收到什麼，就照樣送回去。這個實驗有兩個彼此獨立的方向。站在虛擬電腦這一邊，RX 表示收到資料，TX 表示送出資料。</p>
+<p>在工作臺輸入 AB 並按 Send。主機把 65、66 送到 UART 的接收區。UART 是通用非同步收發器，實體電腦可以用它把資料依序送過一條線。本機只模擬程式能看見的收發過程，不需要真的接線。接收區依照先來先取的順序排隊，英文叫 FIFO。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>動作</th>
+<th>接收區剩下什麼</th>
+<th>程式得到什麼</th>
+<th>TX 面板</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>送入 AB</td>
+<td>A、B</td>
+<td>尚未讀取</td>
+<td>空白</td>
+</tr>
+<tr>
+<td>讀一次狀態</td>
+<td>A、B</td>
+<td>有資料</td>
+<td>空白</td>
+</tr>
+<tr>
+<td>再讀一次狀態</td>
+<td>A、B</td>
+<td>仍有資料</td>
+<td>空白</td>
+</tr>
+<tr>
+<td>讀一次資料</td>
+<td>B</td>
+<td>65</td>
+<td>空白</td>
+</tr>
+<tr>
+<td>把 65 寫回傳送位置</td>
+<td>B</td>
+<td>寫入完成</td>
+<td>A</td>
+</tr>
+<tr>
+<td>再讀、再寫一次</td>
+<td>空</td>
+<td>讀到 66</td>
+<td>AB</td>
+</tr>
+</tbody>
+</table></div>
+<p>讀狀態就像看隊伍還有沒有人，讀資料才會請排第一個人離開。程式如果不停地問「現在有嗎」，這叫<strong>輪詢</strong>。另一種方法是先告訴 UART 有資料就通知我，等通知來了再取。這就是<a href="12-plic.html">第 12 章的外部中斷</a>。</p>
+<p>接著看下面的表時，可以先找三個名字。LSR 是看狀態的地方，RBR 是拿走一個收到的字元，THR 是交出一個要送的字元。後兩者可以用同一個位址，因為 CPU 每次都會說清楚這次是讀還是寫。</p>
+
+<nav class="continue"><a href="11-clock.html">接著讀第 11 章　虛擬時間、CLINT 與 WFI →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">先讓兩端說同一種語言</a></h2>
 <p>UART 是序列埠。WUWACP 模擬其軟體可見的暫存器行為。Guest 操作 <code>0x10000000</code> 起的位址，Host 端只有接收佇列和輸出回呼。資料以 byte 傳遞，文字編碼和換行規則由兩端軟體決定。</p>
 <ol class="flow"><li>Host 輸入 0x41</li><li>RX FIFO</li><li>Guest LBU</li><li>Guest SB</li><li>TX sink</li><li>終端 A</li></ol>
@@ -118,6 +173,6 @@ poll:
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/uart.cpp">src/devices/uart.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/devices/uart.hpp">include/wuwacp/devices/uart.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/workbench/examples/uart_echo.s">workbench/examples/uart_echo.s</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/uart.cpp">tests/uart.cpp</a></div>
 <nav class="pager"><a href="09-pmp.html">← PMP 與實體記憶體保護</a><a href="11-clock.html">→ 虛擬時間、CLINT 與 WFI</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#s1">先讓兩端說同一種語言</a><a href="#s2">暫存器速查</a><a href="#s3">一段會回送的程式</a><a href="#s4">Host 如何交付資料</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">把鍵盤到螢幕的路拆成兩半</a><b>深入閱讀</b><a href="#s1">先讓兩端說同一種語言</a><a href="#s2">暫存器速查</a><a href="#s3">一段會回送的程式</a><a href="#s4">Host 如何交付資料</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

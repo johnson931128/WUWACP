@@ -32,7 +32,19 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 05　 /　 特權與記憶體</div><h1>特權模式與 CSR</h1><p class="lead">用一次被拒絕的 CSR 存取，了解 M、S、U 的權限邊界，以及同一份硬體狀態為什麼有不同觀察視窗。</p>
+<div class="label">CHAPTER 05　 /　 特權與記憶體</div><h1>特權模式與 CSR</h1><p class="lead">一般程式可以做加法，為什麼不能隨意關掉計時器？看看同一顆 CPU 怎麼分辨誰有權改設定。</p>
+<h2 id="intro1"><a href="#intro1">誰能決定下一個輪到誰？</a></h2>
+<p>想像你同時執行一個不停做加法的程式和一個等鍵盤輸入的程式。這台機器一次只能執行一條指令。負責分配執行時間的那段程式叫<strong>排程器</strong>，是作業系統核心的一部分。核心要先讓計時器約好時間，時間到時 CPU 才有機會暫停加法，讓排程器決定要不要換人。</p>
+<p>如果加法程式也能把這個通知關掉，排程器就難以準時拿回控制權。於是 CPU 記住自己<strong>目前以什麼身分執行</strong>，並在每次操作特殊設定時檢查身分。</p>
+<p>以讀時間為例。假設一個普通程式想知道自己跑了多久，作業系統可以允許它看時鐘，同時禁止它改中斷開關。CPU 裡用來控制這些權限、記錄目前狀態的特殊格子，合稱 CSR（控制與狀態暫存器）。每個都有編號和名字。</p>
+<ul>
+<li><code>time</code> 記錄現在的虛擬時間。程式想讀它，要看上層有沒有開放。</li>
+<li><code>scounteren</code> 是核心用來開放下層讀取計數器的開關集合。它的 bit 1 管時間。上面還有一層 <code>mcounteren</code>，兩邊都同意才行。</li>
+<li>假設上層允許，但核心關掉 bit 1，普通程式再讀 <code>time</code> 就會發生「非法指令」例外。CPU 記下出錯位置，把控制權交給有權處理的程式。<a href="06-trap.html">下一章</a>會追蹤這次交接。</li>
+</ul>
+<p>一個 CSR 往往放了好幾個開關。假設原值是二進位 <code>0101</code>，要開啟 bit 1 又不碰其他位，可以拿 <code>0010</code> 做 OR（任一邊是 1 就保留 1），得到 <code>0111</code>。這種專門用來選定位元的數字叫<strong>遮罩</strong>。稍後的 CSRRS 指令就能這樣把選中的開關打開。</p>
+
+<nav class="continue"><a href="06-trap.html">接著讀第 6 章　例外、中斷與返回 →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">同一顆 CPU 的三種身分</a></h2>
 <p>M（Machine）負責平台韌體，S（Supervisor）負責作業系統核心，U（User）執行使用者程式。這是 Hart 當下的執行權限，分別編碼 3、1、0。切換權限不會替你把 31 個一般暫存器複製到別處。保存這些值的工作屬於 Guest 的 Trap 入口。</p>
 <p>CSR 是控制與狀態暫存器。<code>csrr a0, sstatus</code> 使用指令裡的 12 位地址選擇控制暫存器，不經 RAM 或匯流排。<code>csrr</code> 是 <code>csrrs a0,sstatus,x0</code> 的組語別名。</p>
@@ -141,7 +153,13 @@
 </tr>
 </tbody>
 </table></div>
-<p>表中的地址均為十六進位。mstatus 還有 MIE、MPIE、MPP、MPRV，以及限制 S 操作的 TVM、TW、TSR。<code>misa</code> 的擴充集合固定，寫入可成功但不改變。這是一種 WARL 行為，即允許軟體寫入候選值，但讀回的是實作支援的合法值。</p>
+<p>表中的地址均為十六進位。可以把 mstatus 裡的欄位分成幾組來記。</p>
+<ul>
+<li>MIE 是 M 層的中斷總開關。進入處理程式時，MPIE 保存原本的開關值，MPP 保存先前以什麼身分執行。S 層對應的是 SIE、SPIE、SPP。</li>
+<li>MPRV 讓 M 層讀寫資料時採用 MPP 所指的身分檢查權限。SUM 讓核心在其他權限也滿足時讀寫使用者頁面。MXR 讓可執行的頁也能當資料讀取。</li>
+<li>TVM、TW、TSR 用來限制下層的特定操作，依序涉及頁表管理、等待中斷、從處理程式返回。</li>
+</ul>
+<p><code>misa</code> 的擴充集合固定，寫入可成功但不改變。這是一種 WARL 行為，即允許軟體寫入候選值，但讀回的是實作支援的合法值。</p>
 
 <h2 id="s4"><a href="#s4">三個容易混淆的計數</a></h2>
 <p><code>0xc00 cycle</code> 和 <code>0xc02 instret</code> 對應 mcycle 與 minstret。本版兩者皆在指令退休時增長，若當條指令已寫該計數器便略過自增。<code>0xc01 time</code> 讀虛擬時鐘，連等待也會前進。U 要讀 time，mcounteren 與 scounteren 的 bit 1 都必須開啟。</p>
@@ -152,6 +170,6 @@
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/csr.hpp">include/wuwacp/cpu/csr.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/csr.cpp">src/cpu/csr.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/executor.cpp">src/cpu/executor.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/csr.cpp">tests/csr.cpp</a></div>
 <nav class="pager"><a href="04-atomic.html">← 乘除、原子操作與保留狀態</a><a href="06-trap.html">→ 例外、中斷與返回</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#s1">同一顆 CPU 的三種身分</a><a href="#s2">CSR 的存取順序</a><a href="#s3">常用暫存器對照</a><a href="#s4">三個容易混淆的計數</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">誰能決定下一個輪到誰？</a><b>深入閱讀</b><a href="#s1">同一顆 CPU 的三種身分</a><a href="#s2">CSR 的存取順序</a><a href="#s3">常用暫存器對照</a><a href="#s4">三個容易混淆的計數</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

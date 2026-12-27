@@ -32,7 +32,20 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 12　 /　 裝置與資料傳輸</div><h1>PLIC 外部中斷仲裁</h1><p class="lead">UART 與磁碟共用一條監督者外部中斷通知。用兩個競爭來源說明優先序、門檻、領取與完成。</p>
+<div class="label">CHAPTER 12　 /　 裝置與資料傳輸</div><h1>PLIC 外部中斷仲裁</h1><p class="lead">鍵盤有新字，磁碟也剛讀完。兩個裝置同時要求注意，CPU 怎麼知道先處理誰？</p>
+<h2 id="intro1"><a href="#intro1">通知裡為什麼沒有那個字？</a></h2>
+<p>沿用前面的 A。收到字元後，65 還放在 UART 的接收區。UART 同時向外報告「我有資料」。這條請求叫 IRQ。<strong>通知傳遞的是有事要處理，真正的資料留在原裝置。</strong></p>
+<p>假設這時磁碟讀取也完成了。負責收集各裝置請求、選出下一個該服務誰的硬體叫 PLIC。選擇順序這件事叫「仲裁」。把下面的例子代入互動算例，就能看到結果。</p>
+<ol>
+<li>兩個裝置都啟用，磁碟編號 1、UART 編號 10。它們都提出請求，控制器分別記下一個待處理標記（pending）。</li>
+<li>假設磁碟優先序是 2，UART 是 3，通知門檻是 1。3 比較大，也高於門檻，控制器就向 CPU 發出外部中斷通知。</li>
+<li>核心收到通知後讀取「領取」欄（claim），得到 10。控制器記下這個要求已有人處理。重讀這一欄可能領到別的要求。</li>
+<li>核心知道 10 代表 UART，才去 UART 取出 65。負責跟這個裝置打交道的那段軟體叫<strong>驅動程式</strong>。</li>
+<li>驅動處理完，核心將 10 寫回「完成」欄（complete）。這表示本次服務結束。磁碟那筆還在等，後續可以繼續領取。</li>
+</ol>
+<p>把門檻改成 3，最高優先序剛好等於門檻。這時控制器不會主動通知 CPU，核心如果自己去讀領取欄，仍然能得到 10。門檻和領取各自控制哪一步，是本章最值得試的地方。</p>
+
+<nav class="continue"><a href="13-virtio.html">接著讀第 13 章　VirtIO MMIO 與裝置協商 →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">中斷號有兩個層次</a></h2>
 <p>磁碟是來源 1，UART 是來源 10。兩者都進入 PLIC（平台層級中斷控制器）。PLIC 向 Hart 送出的是 SEIP，CPU 進入 S 外部中斷時 scause 低位是 9。核心需再讀 claim 才知道來源編號。看到 9 不代表裝置 9 發出了中斷。</p>
 <p>本版只有一個 supervisor context。context 是一組獨立的使能和門檻設定。裝置樹用 <code>interrupts-extended = &lt;1 9&gt;</code> 表示 phandle 1 的 CPU 中斷控制器接受第 9 類通知。</p>
@@ -106,6 +119,6 @@ std::uint32_t Plic::read(std::uint32_t a) {
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/plic.cpp">src/devices/plic.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/devices/plic.hpp">include/wuwacp/devices/plic.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/devices/mmio.hpp">include/wuwacp/devices/mmio.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/trap.cpp">src/cpu/trap.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/plic.cpp">tests/plic.cpp</a></div>
 <nav class="pager"><a href="11-clock.html">← 虛擬時間、CLINT 與 WFI</a><a href="13-virtio.html">→ VirtIO MMIO 與裝置協商</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#s1">中斷號有兩個層次</a><a href="#s2">依位址操作仲裁器</a><a href="#s3">同時有兩台裝置要求服務</a><a href="#s4">一次完整中斷的時序</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">通知裡為什麼沒有那個字？</a><b>深入閱讀</b><a href="#s1">中斷號有兩個層次</a><a href="#s2">依位址操作仲裁器</a><a href="#s3">同時有兩台裝置要求服務</a><a href="#s4">一次完整中斷的時序</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

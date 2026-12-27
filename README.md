@@ -21,6 +21,8 @@
 
 WUWACP 是從零實作的 RISC-V 64 位元模擬器。現在可以在桌面工作臺單步跑組語、看暫存器和記憶體；也可以透過 OpenSBI 與磁碟啟動 [WUWAOS](https://github.com/johnson931128/WUWAOS)。
 
+第一次接觸電腦架構，可以從[螢幕上的 A 怎麼來](https://johnson931128.github.io/WUWACP/book/01-machine.html)開始。想先看 WUWAOS 怎麼啟動，請讀[三個開機檔案的分工](https://johnson931128.github.io/WUWACP/book/17-firmware.html)和[第一次開機實驗](https://johnson931128.github.io/WUWACP/book/19-lab.html)。
+
 ## Quick start
 
 ### Run the bare-metal UART guest

@@ -32,9 +32,51 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 02　 /　 機器與指令</div><h1>一條指令的一生</h1><p class="lead">從 PC 指向的兩個位元組開始，逐步追蹤取指、解碼、執行與例外。用實際機器碼驗算暫存器變化。</p>
+<div class="label">CHAPTER 02　 /　 機器與指令</div><h1>一條指令的一生</h1><p class="lead">假設你想把 42 記下來。處理器從哪裡讀到這個要求？做完後，哪兩個地方會改變？</p>
+<h2 id="intro1"><a href="#intro1">先當一次 CPU</a></h2>
+<p>下方這行寫法叫<strong>組合語言</strong>，也常簡稱組語。它把機器指令寫成人能辨認的動作和名稱。先用手指從左往右讀一次。</p>
+<pre><code class="language-asm">addi a0, zero, 42
+</code></pre>
+<p><code>add</code> 是加法，<code>i</code> 表示有一個數直接寫在指令裡，稱為「立即數」。逗號隔開三個欄位。第一個 <code>a0</code> 是要放答案的格子，第二個 <code>zero</code> 是永遠讀出 0 的格子，最後是數字 42。所以整行的意思是「算 0 + 42，把答案放進 a0」。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>要追蹤的東西</th>
+<th>這一步以前</th>
+<th>這一步以後</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>存放下一條指令位址的 PC</td>
+<td><code>0x80000000</code></td>
+<td><code>0x80000004</code></td>
+</tr>
+<tr>
+<td>存放答案的 a0</td>
+<td>假設為 9</td>
+<td>42，舊值 9 被換掉</td>
+</tr>
+<tr>
+<td>永遠為零的 zero</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>記憶體裡的指令</td>
+<td><code>13 05 a0 02</code></td>
+<td>同樣四個位元組</td>
+</tr>
+</tbody>
+</table></div>
+<p>為什麼 PC 加 4？這條指令剛好占四格，下一條從第五格開始。換成占兩格的指令就只加 2。遇到跳轉時，下一個位置由指令指定。</p>
+<p>實際上 CPU 只讀到最後一列的四個數字。把它們拿回來叫「取指」，分辨動作、要讀哪格、答案放哪格叫「解碼」，真的做加法並存入答案叫「執行」。下面的原始碼處理的是第一個問題，怎麼知道要拿兩格還是四格？</p>
+<p>這裡還有一個容易看錯的地方。<code>a0</code> 在組語那行是暫存器的名字，在四個十六進位數字裡則是值 <code>0xa0</code>。兩個地方碰巧長得一樣。</p>
+
+<nav class="continue"><a href="03-isa.html">接著讀第 3 章　整數、分支與壓縮編碼 →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">Hart 是什麼</a></h2>
-<p>Hart 是一條能獨立執行指令的硬體執行緒。WUWACP 目前只有 hart 0。它只有一份正在運作的 PC 和 GPR。WUWAOS 可以有多個行程，因為排程器會把暫時不用的暫存器保存到 Guest RAM，稍後再還原。</p>
+<p>Hart 是一條能獨立執行指令的硬體執行緒。WUWACP 目前只有 hart 0。這表示某個時刻只有一份正在使用的程式計數器（PC）和通用暫存器（GPR）。通用暫存器共有 32 個，編號 x0 到 x31。為了方便人閱讀，組語還替它們取了名字，例如 x10 就是 a0。</p>
+<p>那為什麼 WUWAOS 能同時開好幾個程式？一個執行中的程式連同它的資料和進度，稱為行程。核心裡的排程器負責決定下一個輪到誰。換人時先把舊進度記在 RAM，再載入另一個工作的進度，於是每個工作都能接著上次的位置繼續做。</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -73,6 +115,7 @@
 </table></div>
 
 <h2 id="s2"><a href="#s2">先讀 16 位元的原因</a></h2>
+<p>RISC-V 有不同的指令組合。看到 <code>RV64IMAC</code> 時，64 代表整數暫存器寬度，I 是基本整數指令，M 加入乘除，A 加入可在單次操作中讀取並更新資料的原子指令，C 則允許常見指令使用較短的編碼。</p>
 <p>PC 必須是偶數。因為支援 C 壓縮指令，硬體先呼叫 <code>read_u16(PC, Fetch)</code>。低兩位不為 <code>11</code> 時，使用 16 位解碼器。其餘路徑再讀 PC+2 的半字，組成 <code>raw = low | (high &lt;&lt; 16)</code>，交給 32 位解碼器。本版本不支援更長指令。</p>
 <ol class="flow"><li>PC 與對齊檢查</li><li>讀低 16 位</li><li>必要時讀高 16 位</li><li>建立 DecodedInstruction</li><li>執行與更新 PC</li></ol><p>以 <code>PC = 0x1ffe</code> 為例，下一頁從 <code>0x2000</code> 開始。如果此處是 16 位指令，下一頁尚未映射也可以完成這一步。如果是 32 位指令，讀第二個半字時可能缺頁。此時原指令地址是 <code>0x1ffe</code>，故障地址是 <code>0x2000</code>。兩個數值都必須保留下來。</p>
 <div class="source"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/hart.cpp#L131-L145">src/cpu/hart.cpp  L131–145 ↗</a><pre><code>        const std::uint64_t high_addr = fetch_pc + 2ULL;
@@ -91,7 +134,7 @@
         raw = static_cast&lt;std::uint32_t&gt;(low_half.value) |
               (static_cast&lt;std::uint32_t&gt;(high_half.value) &lt;&lt; 16);</code></pre></div>
 <h2 id="s3"><a href="#s3">拆解 ADDI</a></h2>
-<p>機器碼 <code>0x02a00513</code> 以小端序存成 <code>13 05 a0 02</code>。依 I 型格式，低 7 位是 opcode，接著是目的暫存器 rd、功能碼 funct3、來源 rs1 與 12 位立即數。將立即數從 12 位符號擴展到 64 位後加到來源值，最後只留下 64 位。</p>
+<p>機器碼 <code>0x02a00513</code> 以小端序存成 <code>13 05 a0 02</code>。依 I 型格式，低 7 位是 opcode，接著是目的暫存器 rd、功能碼 funct3、來源 rs1 與 12 位立即數。rs1 指定去哪裡拿第一個數，rd 指定答案放哪裡，opcode 和 funct3 一起告訴 CPU 這次要做的運算。把立即數從 12 位加長到 64 位時，需要保持原本的正負和大小。做法是把最高位複製到所有新添的位置，這叫「符號擴展」。例如十二個 1 表示 −1，擴展後六十四個 1 仍然表示 −1。最後與來源值相加，只留下低 64 位。</p>
 <div class="widget" data-kind="addi" hidden></div><p><code>addi a0, zero, 42</code> 的 rs1 是 x0，輸入必然為零。若 PC 原本是 <code>0x80000000</code>，成功後 x10 變成 <code>0x2a</code>，PC 變成 <code>0x80000004</code>。把 rd 換成 x0 時，指令仍然完成，PC 照常前進。</p>
 
 <h2 id="s4"><a href="#s4">取指以後的共同介面</a></h2>
@@ -104,6 +147,6 @@
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/hart.cpp">src/cpu/hart.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/hart.hpp">include/wuwacp/cpu/hart.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/decoder.cpp">src/cpu/decoder.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/cpu/decoder.hpp">include/wuwacp/cpu/decoder.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/cpu_state_test.cpp">tests/cpu_state_test.cpp</a></div>
 <nav class="pager"><a href="01-machine.html">← 從一台電腦看懂 Machine</a><a href="03-isa.html">→ 整數、分支與壓縮編碼</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#s1">Hart 是什麼</a><a href="#s2">先讀 16 位元的原因</a><a href="#s3">拆解 ADDI</a><a href="#s4">取指以後的共同介面</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">先當一次 CPU</a><b>深入閱讀</b><a href="#s1">Hart 是什麼</a><a href="#s2">先讀 16 位元的原因</a><a href="#s3">拆解 ADDI</a><a href="#s4">取指以後的共同介面</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

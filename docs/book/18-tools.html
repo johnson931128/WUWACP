@@ -32,7 +32,27 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 18　 /　 操作與查考</div><h1>命令列與組語工作臺</h1><p class="lead">從一行組語到可觀察的機器快照。選擇合適的前端，理解輸入時機、執行上限與停止原因。</p>
+<div class="label">CHAPTER 18　 /　 操作與查考</div><h1>命令列與組語工作臺</h1><p class="lead">想看一條加法怎麼跑，或想進入 WUWAOS 打指令，該開哪個程式？先試一個不需要準備磁碟的操作。</p>
+<h2 id="intro1"><a href="#intro1">兩種輸入文字的地方</a></h2>
+<p>你在 Windows 打開 PowerShell，看到的可能是 <code>PS C:\programing\WUWACP&gt;</code>。這時輸入的命令由 Windows 上的 PowerShell 解讀。啟動模擬器後，若看到 <code>wuwaos/&gt;</code>，接下來的輸入就可以送給虛擬電腦裡的 WUWAOS。兩者可能顯示在同一個視窗裡，處理它們的程式卻不同。</p>
+<p>還有一個適合看 CPU 的地方，叫 Workbench（組語工作臺）。它左邊可以寫組語，右邊顯示 CPU 目前記著的數字。這裡不用先安裝作業系統。按照下方「組譯器與執行器的分界」啟動工作臺後，先用下面這段程式練習。</p>
+<pre><code class="language-asm">.section .text
+.globl _start
+_start:
+    addi a0, zero, 42
+    addi a0, a0, 1
+    ebreak
+</code></pre>
+<p>前三行告訴工具這是程式區，執行起點叫 <code>_start</code>。後三行才是 CPU 要執行的動作。</p>
+<ol>
+<li>按 <strong>Assemble</strong>。組譯器把文字翻成 CPU 能讀的數字。此時程式已經放進記憶體，第一條加法還沒執行。</li>
+<li>按一次 <strong>Step</strong>，看 x10，也就是 a0。現在應該是十六進位 <code>0x2a</code>，換成十進位就是 42。</li>
+<li>再按一次 <strong>Step</strong>，原來的 42 加 1 變成 <code>0x2b</code>。比較兩次 PC 前進多少。工具若選用較短的壓縮編碼，這一步可能只前進兩格。</li>
+<li>第三次遇到斷點。按 <strong>Reset</strong> 可以回到剛載入時的狀態，再做一次。</li>
+</ol>
+<p>想直接在文字視窗執行整個程式時，用下面的命令列介面（CLI）。表中的大寫檔名要換成自己電腦上的檔案路徑。</p>
+
+<nav class="continue"><a href="19-lab.html">接著讀第 19 章　實驗室︱驗證磁碟開機 →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">先選擇入口</a></h2>
 <div class="scroll"><table>
 <thead>
@@ -108,6 +128,6 @@ python -m workbench.app --runner build/release/wuwacp_workbench
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/main.cpp">src/main.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/workbench/main.cpp">src/workbench/main.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/workbench/toolchain.py">workbench/toolchain.py</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/workbench/workbench.ld">workbench/workbench.ld</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/workbench/app.py">workbench/app.py</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/workbench_runner_test.py">tests/workbench_runner_test.py</a></div>
 <nav class="pager"><a href="17-firmware.html">← 從 Reset ROM 到 WUWAOS</a><a href="19-lab.html">→ 實驗室︱驗證磁碟開機</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#s1">先選擇入口</a><a href="#s2">輸入和輸出的時間線</a><a href="#s3">組譯器與執行器的分界</a><a href="#s4">實驗一筆輸入的生命週期</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">兩種輸入文字的地方</a><b>深入閱讀</b><a href="#s1">先選擇入口</a><a href="#s2">輸入和輸出的時間線</a><a href="#s3">組譯器與執行器的分界</a><a href="#s4">實驗一筆輸入的生命週期</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

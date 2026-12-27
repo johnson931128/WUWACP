@@ -1,6 +1,32 @@
 命令列與組語工作臺
-從一行組語到可觀察的機器快照。選擇合適的前端，理解輸入時機、執行上限與停止原因。
+想看一條加法怎麼跑，或想進入 WUWAOS 打指令，該開哪個程式？先試一個不需要準備磁碟的操作。
 src/main.cpp src/workbench/main.cpp workbench/toolchain.py workbench/workbench.ld workbench/app.py tests/workbench_runner_test.py
+## 兩種輸入文字的地方
+
+你在 Windows 打開 PowerShell，看到的可能是 `PS C:\programing\WUWACP>`。這時輸入的命令由 Windows 上的 PowerShell 解讀。啟動模擬器後，若看到 `wuwaos/>`，接下來的輸入就可以送給虛擬電腦裡的 WUWAOS。兩者可能顯示在同一個視窗裡，處理它們的程式卻不同。
+
+還有一個適合看 CPU 的地方，叫 Workbench（組語工作臺）。它左邊可以寫組語，右邊顯示 CPU 目前記著的數字。這裡不用先安裝作業系統。按照下方「組譯器與執行器的分界」啟動工作臺後，先用下面這段程式練習。
+
+```asm
+.section .text
+.globl _start
+_start:
+    addi a0, zero, 42
+    addi a0, a0, 1
+    ebreak
+```
+
+前三行告訴工具這是程式區，執行起點叫 `_start`。後三行才是 CPU 要執行的動作。
+
+1. 按 **Assemble**。組譯器把文字翻成 CPU 能讀的數字。此時程式已經放進記憶體，第一條加法還沒執行。
+2. 按一次 **Step**，看 x10，也就是 a0。現在應該是十六進位 `0x2a`，換成十進位就是 42。
+3. 再按一次 **Step**，原來的 42 加 1 變成 `0x2b`。比較兩次 PC 前進多少。工具若選用較短的壓縮編碼，這一步可能只前進兩格。
+4. 第三次遇到斷點。按 **Reset** 可以回到剛載入時的狀態，再做一次。
+
+想直接在文字視窗執行整個程式時，用下面的命令列介面（CLI）。表中的大寫檔名要換成自己電腦上的檔案路徑。
+
+@deeper
+
 ## 先選擇入口
 
 |入口|第一個程式|預設預算|適合的問題|

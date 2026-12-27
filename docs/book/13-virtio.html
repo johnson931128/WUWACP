@@ -32,7 +32,20 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 13　 /　 裝置與資料傳輸</div><h1>VirtIO MMIO 與裝置協商</h1><p class="lead">先從軟體如何找到磁碟開始，逐一設定功能位元、佇列大小和三塊共享記憶體，直到驅動能送出第一筆要求。</p>
+<div class="label">CHAPTER 13　 /　 裝置與資料傳輸</div><h1>VirtIO MMIO 與裝置協商</h1><p class="lead">虛擬硬碟在主機上只是一份檔案。開機程式不知道檔案放在哪個資料夾，它怎麼跟這顆硬碟說話？</p>
+<h2 id="intro1"><a href="#intro1">開機程式第一次遇到硬碟</a></h2>
+<p>在 Windows 上，你可能看到 <code>boot.img</code>。在虛擬電腦裡，開機程式看到的卻是一個可以讀寫許多小區塊的裝置。這些區塊叫磁區，編號從 0 開始，每區 512 個位元組。主機上的檔案路徑只有模擬器需要知道。</p>
+<p>雙方必須對「你是哪一種裝置」「資料要放在哪裡」「什麼時候算完成」有共同約定。這套給虛擬裝置用的約定叫 <strong>VirtIO</strong>。本機透過特定位址讀寫裝置設定，跟第 7 章寫 UART 的方法相同。兩邊能共用同一塊 RAM，所以大批資料可以放在 RAM 裡，只用少量裝置讀寫來傳達位置和進度。</p>
+<p>開機程式第一次要讀磁碟，先做四件事。</p>
+<ol>
+<li><strong>認出裝置。</strong> 讀一個約定好的辨識數字（Magic），再讀版本和裝置種類。空插槽也可能回應前兩項，所以要看到裝置種類為 2，才能確認是區塊裝置。</li>
+<li><strong>談好功能。</strong> 裝置列出會做的事，驅動選出雙方都會的部分，寫回去，再讀回確認。例如能否要求把暫存的磁碟寫入同步到主機檔案。這一來一回叫功能協商。</li>
+<li><strong>交代工作區在哪裡。</strong> 驅動先在 RAM 劃出三塊空間，分別放資料位置清單、等著處理的工作和已完成的工作。把它們各自的起點與佇列大小告訴裝置。</li>
+<li><strong>宣告準備完成。</strong> 這時雙方才知道用哪種格式、去哪裡找請求。即使做到這裡，磁碟第 0 區的資料也還沒讀出來。</li>
+</ol>
+<p>下一章會把第一筆工作填進這三塊空間。現在讀表格時，可以先找 <code>DeviceID</code>、<code>QueueReady</code>、<code>Status</code>，它們分別回答「你是誰」「放工作的地方準備好了嗎」「雙方談到哪一步了」。</p>
+
+<nav class="continue"><a href="14-dma.html">接著讀第 14 章　Virtqueue、DMA 與磁碟完成 →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">裝置與傳輸協定分工</a></h2>
 <p>VirtIO 定義驅動和虛擬裝置溝通的規則。這裡用 MMIO 暫存器做識別、配置與通知，用 Guest RAM 的 split virtqueue 傳送大量資料。Block 裝置解讀磁區。WUFS 的檔案名稱、目錄與日誌仍由 Guest 自己解讀。</p>
 <p>實機型態可不同。本平台使用現代 MMIO version 2、單一 split queue、最多 128 個直接描述符。第 0 槽基址 <code>0x10001000</code>，每槽間距 0x1000。Firmware 還映射七個空槽。它們回傳識別字和版本，但裝置 ID 是零。這讓 Flash Loader 能掃過所有槽位。</p>
@@ -124,6 +137,6 @@
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/devices/virtio_block.cpp">src/devices/virtio_block.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/devices/virtio_block.hpp">include/wuwacp/devices/virtio_block.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/include/wuwacp/devices/mmio.hpp">include/wuwacp/devices/mmio.hpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/device_tree.cpp">src/device_tree.cpp</a></div>
 <nav class="pager"><a href="12-plic.html">← PLIC 外部中斷仲裁</a><a href="14-dma.html">→ Virtqueue、DMA 與磁碟完成</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#s1">裝置與傳輸協定分工</a><a href="#s2">暫存器契約</a><a href="#s3">逐步完成握手</a><a href="#s4">為何要重置兩次</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">開機程式第一次遇到硬碟</a><b>深入閱讀</b><a href="#s1">裝置與傳輸協定分工</a><a href="#s2">暫存器契約</a><a href="#s3">逐步完成握手</a><a href="#s4">為何要重置兩次</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>

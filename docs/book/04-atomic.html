@@ -32,12 +32,47 @@
 <a href="19-lab.html"><b>19</b><span>實驗室︱驗證磁碟開機</span></a>
 <a href="20-reference.html"><b>20</b><span>查表篇︱指令、CSR 與例外</span></a>
 </section></aside><main><article>
-<div class="label">CHAPTER 04　 /　 機器與指令</div><h1>乘除、原子操作與保留狀態</h1><p class="lead">看清超出 64 位的結果、除以零的規定，以及 Guest 如何在單 Hart 模型上實作同步原語。</p>
+<div class="label">CHAPTER 04　 /　 機器與指令</div><h1>乘除、原子操作與保留狀態</h1><p class="lead">兩個工作各替計數器加一，為什麼最後可能只增加一？先讓錯誤發生一次，再看處理器提供了哪些辦法。</p>
+<h2 id="intro1"><a href="#intro1">一顆 CPU 也會把數字算丟嗎？</a></h2>
+<p>假設兩個程式共用同一個計數器，初值為 10。每個程式都要「讀取、加一、寫回」。作業系統可以先暫停甲，讓乙跑一陣子，再換甲回來，這叫工作切換。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>順序</th>
+<th>誰在做什麼</th>
+<th>RAM 裡的數字</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>甲讀到 10，在自己的暫存器算出 11</td>
+<td>10</td>
+</tr>
+<tr>
+<td>2</td>
+<td>甲暫停。乙也讀到 10，算出 11 並寫回</td>
+<td>11</td>
+</tr>
+<tr>
+<td>3</td>
+<td>甲恢復，把早就算好的 11 寫回</td>
+<td>11</td>
+</tr>
+</tbody>
+</table></div>
+<p>兩次加一應該得到 12。問題出在甲恢復時仍然以為舊值有效。希望其他工作看不到一個動作做到一半的狀態，這個要求叫<strong>原子性</strong>。</p>
+<p>本機有兩種做法。一種叫 AMO（原子記憶體操作），直接用一條指令完成讀取、運算和寫回。甲先完成後，乙就會從 11 開始算。另一種把工作拆成「先讀並留下記號」和「記號還在才寫入」。這兩條指令分別叫 LR 和 SC。若中途因中斷進入處理程式，本版會清掉記號。甲回來時 SC 會告訴它失敗，甲就能從頭讀取 11 再算一次。<strong>要重試的是程式本身。</strong></p>
+<p>本章還有另一種容易算錯的問題。兩個各占 64 位的數相乘，完整答案可能需要 128 位。暫存器一次只能放一半，所以先看要取哪一半，再回來看共用計數器的程式。</p>
+
+<nav class="continue"><a href="05-csr.html">接著讀第 5 章　特權模式與 CSR →</a><a href="#s1">深入本章規格 ↓</a></nav>
 <h2 id="s1"><a href="#s1">乘法為什麼有四種</a></h2>
+<p>「有號」表示資料允許負數，「無號」表示從零往上數。以四位為例，<code>1111</code> 用無號解讀是 15，用電腦常用的二補數有號解讀則是 −1。原因是最高位在這種讀法裡算 −8，剩下三位加起來是 7。把這個數乘 2，兩種讀法會得到 30 和 −2。只看最低四位都會看到 <code>1110</code>，想分辨就得看更高的位元。</p>
 <p>兩個 64 位數相乘，完整結果可以佔 128 位。MUL 留下低半部。MULH、MULHU、MULHSU 回傳高半部，分別使用有號乘有號、無號乘無號、有號乘無號。低半部相同並不意味高半部也相同。</p>
 <p>把全一的暫存器乘以 2。若解讀為 −1，128 位乘積是 −2，高 64 位全一。若解讀為 2⁶⁴−1，高 64 位是 1。MULW 則只保留低 32 位再符號擴展。</p>
 
-<h2 id="s2"><a href="#s2">在 Host 執行之前先判斷邊界</a></h2>
+<h2 id="s2"><a href="#s2">遇到除以零怎麼辦？</a></h2>
+<p>DIV 算商，REM 算餘數。用 17 除以 5，商是 3，餘數是 2。名字尾端加 U 表示用無號數來算。若除數變成 0，模擬器必須照 RISC-V 約定給出下表中的結果。</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -101,6 +136,6 @@
 </details>
 <h2 id="sources">延伸閱讀與原始碼</h2><div class="files"><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/executor.cpp">src/cpu/executor.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/src/cpu/hart.cpp">src/cpu/hart.cpp</a><a href="https://github.com/johnson931128/WUWACP/blob/57f5cf6476051a68525219dbef75d93a89b5b6f9/tests/cpu_execute_test.cpp">tests/cpu_execute_test.cpp</a></div>
 <nav class="pager"><a href="03-isa.html">← 整數、分支與壓縮編碼</a><a href="05-csr.html">→ 特權模式與 CSR</a></nav></article></main>
-<nav class="toc"><b>本章內容</b><a href="#s1">乘法為什麼有四種</a><a href="#s2">在 Host 執行之前先判斷邊界</a><a href="#s3">LR / SC 的握手</a><a href="#s4">AMO 的兩個結果</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
+<nav class="toc"><b>本章內容</b><a href="#intro1">一顆 CPU 也會把數字算丟嗎？</a><b>深入閱讀</b><a href="#s1">乘法為什麼有四種</a><a href="#s2">遇到除以零怎麼辦？</a><a href="#s3">LR / SC 的握手</a><a href="#s4">AMO 的兩個結果</a><a href="#s5">自我檢查</a><a href="#sources">原始碼</a></nav></div>
 <footer>WUWACP　／　RV64 全系統模擬器　 ·　<a href="https://github.com/johnson931128/WUWACP/tree/57f5cf6476051a68525219dbef75d93a89b5b6f9">原始碼 57f5cf6 ↗</a></footer>
 </body></html>
